@@ -105,9 +105,15 @@ _SINKS = re.compile(
 #   native_osint_sync.py: makes no subprocess call of its own. It names only
 #   subprocess.SubprocessError, to report a refusal; every Git proof step goes
 #   through the reviewed railway_osint_sync git() boundary above.
+#   e2b_sandbox.py: its local fallback invokes only the current Python interpreter
+#   with -s -m and a module name constrained to scripts.<identifier> from the closed
+#   job registry, plus arguments from a closed character set. No shell, stdin is
+#   closed, the environment is rebuilt without credentials, and the job runs in a
+#   private copy of its declared inputs; fetched bytes never become argv.
 _ALLOWED = {
     ("ops/osint-sync/railway_osint_sync.py", "subprocess."),
     ("ops/osint-sync/native_osint_sync.py", "subprocess."),
+    ("core/e2b_sandbox.py", "subprocess."),
     ("ops/common-crawl/run_duckdb_filter.py", "subprocess."),
     ("ops/investigative_analysis_broker.py", "subprocess."),
     ("ops/mcp-deploy/verify_release.py", "subprocess."),
