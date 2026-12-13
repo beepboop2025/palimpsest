@@ -180,7 +180,8 @@ Its structured index and dedicated RSS/JSON feeds are linked from the public fee
 > [Live Eval Findings](https://palimpsest.info/journal/), and the
 > [Generative Firewall Index](https://palimpsest.info/readings/generative-firewall-index.html).
 > A ten-second, zero-dependency taste: `python3 demo/palimpsest_demo.py` pulls the live China
-> Digital Times feed and ranks what the censor is focused on right now (`--source sample` runs offline).
+> Digital Times feed and ranks what the censor is focused on right now (no feed, no ranking: it never
+> falls back to made-up data).
 
 The full operational view is [OSINT China](https://palimpsest.info/osint-china.html): the public
 roll-up over every China-facing reading, including each source's cadence, freshness deadline,
@@ -508,7 +509,6 @@ documented.
 ```bash
 # Zero-dependency demo (recommended first run), no venv needed:
 python3 demo/palimpsest_demo.py                 # live CDT pull + ranking
-python3 demo/palimpsest_demo.py --source sample # offline deletion demo
 
 # Verify the sealed records (stdlib only, no install):
 python3 scripts/verify_eval_registry.py         # eval chain + pre-registration rule

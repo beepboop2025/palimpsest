@@ -63,3 +63,21 @@ def test_demo_user_agent_is_identifying_not_browser_impersonation():
     assert "Palimpsest" in demo.USER_AGENT
     assert "palimpsest.info" in demo.USER_AGENT
     assert "Mozilla" not in demo.USER_AGENT
+
+
+def test_an_unreachable_feed_ranks_nothing_and_writes_no_report(monkeypatch, tmp_path, capsys):
+    def fail(*_args, **_kwargs):
+        raise FetchError("feed down")
+
+    monkeypatch.setattr(demo, "safe_fetch_bytes", fail)
+    monkeypatch.setattr(demo, "HERE", str(tmp_path))
+    assert demo.run_live(open_browser=False) == 2
+    assert not (tmp_path / "report.html").exists()
+    assert "never substitutes made-up data" in capsys.readouterr().out
+
+
+def test_the_demo_has_no_synthetic_mode():
+    for name in ("sample_snapshots", "render_sample", "run_sample"):
+        assert not hasattr(demo, name), name
+    with pytest.raises(SystemExit):
+        demo.main(["--source", "sample", "--no-open"])

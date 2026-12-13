@@ -7,9 +7,9 @@ anything.
 
 TWO RULES THIS FILE EXISTS TO HOLD.
 
-1. NEVER FALL BACK TO SYNTHETIC. demo/palimpsest_demo.py drops to its seeded sample when the
-   feeds are unreachable, which is right for a local demo and catastrophic for a published
-   page: it would put invented censorship events on palimpsest.info under a live timestamp.
+1. NEVER FALL BACK TO SYNTHETIC. demo/palimpsest_demo.py once dropped to a seeded sample when
+   the feeds were unreachable; since 13 Dec 2026 it withholds instead. On a published page a
+   fallback would put invented censorship events on palimpsest.info under a live timestamp.
    Here an unreachable feed is a hard failure that leaves the previous page untouched and
    exits non-zero, so the workflow goes red and a human looks.
 
@@ -631,7 +631,7 @@ def build() -> dict:
 
     articles = demo.parse_articles(items)
     if not articles:
-        # Rule 1. The local demo falls back to synthetic here; a published page must not.
+        # Rule 1. Like the local demo, a published page never falls back to synthetic.
         raise SystemExit(
             "FATAL: no China Digital Times articles reachable — refusing to publish. "
             "The previous china-brief.html is left untouched rather than replaced by a "
