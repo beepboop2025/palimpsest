@@ -729,8 +729,8 @@ The live path is triple-gated: `BLEEDTHROUGH_LIVE=1`, the kill switch released,
 and a **curated** target file (the shipped RFC 5737 example is refused). The
 known Hetzner address is refused unless `BLEEDTHROUGH_ALLOW_BOX=1`. A round
 that sees no injection abstains and leaves the previous reading byte-for-byte
-intact. Demo generation (`scripts/bleedthrough_demo.py`) is offline-only and
-cannot pass the public importer.
+intact. There is no demo generator, and the signal page withholds any file
+marked `demo`.
 
 Install and prove the pipeline **without guessing tribal flags**:
 

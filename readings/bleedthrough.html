@@ -297,12 +297,6 @@
   <!-- ============ THE READING (only once a round exists) ================== -->
   <section class="bt-reading" id="bt-reading" hidden aria-labelledby="bt-reading-h">
 
-    <div class="bt-badge" id="bt-demo-badge">
-      <b>Demo reading</b>
-      Illustrative output of the real pipeline over canned inputs, shown while a live
-      prober is stood up. This is not a live measurement. The first real round replaces it.
-    </div>
-
     <div class="bt-badge" id="bt-sampled-badge">
       <b>Pool sampled, not enumerated</b>
       At this burst each target sees only part of the censor's rotating forged address
@@ -557,15 +551,17 @@
 
   /* ---------------------------------------------------------- reading ----- */
   function render(d) {
+    /* A round marked demo ran over canned inputs. It is never drawn as a
+       reading: the error panel says why and no figure stands in for a live one. */
+    if (d && d.demo === true) {
+      showError(new Error("demo round withheld: canned inputs are never shown as a reading"));
+      return;
+    }
     var standby = byId("bt-standby");
     if (standby) standby.hidden = true;
     var reading = byId("bt-reading");
     if (reading) reading.hidden = false;
 
-    if (d.demo === true) {
-      var db = byId("bt-demo-badge");
-      if (db) db.setAttribute("data-shown", "");
-    }
     if (d.pool_sampling_suspected === true) {
       var sb = byId("bt-sampled-badge");
       if (sb) sb.setAttribute("data-shown", "");

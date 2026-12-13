@@ -97,13 +97,12 @@
   .chip .dot.live{animation:pulse 1.6s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
 
-  /* ── source badge (LIVE / SAMPLE) ── */
+  /* ── source badge (LIVE / SNAPSHOT) ── */
   .feed-state{
     margin:22px 0 6px; display:flex; align-items:center; gap:14px; flex-wrap:wrap;
     font-size:11px; letter-spacing:.2em; text-transform:uppercase; color:var(--bone-dim);
   }
   .feed-tag{padding:5px 12px; border:1px solid; font-weight:700; letter-spacing:.22em}
-  .feed-tag.sample{color:var(--gold); border-color:rgba(216,166,87,.45); background:rgba(216,166,87,.06)}
   .feed-tag.live{color:var(--jade); border-color:rgba(58,214,160,.45); background:rgba(58,214,160,.06)}
   .feed-tag.snapshot{color:var(--ember); border-color:rgba(255,122,60,.5); background:rgba(255,122,60,.07)}
   .feed-tag.err{color:var(--signal); border-color:rgba(255,47,47,.45)}
@@ -262,8 +261,8 @@
   </header>
 
   <div class="feed-state">
-    <span class="feed-tag sample" id="feedTag">SAMPLE DATA</span>
-    <span id="feedNote">demonstration feed — connect the API for live signal</span>
+    <span class="feed-tag" id="feedTag">LOADING</span>
+    <span id="feedNote">Reading the published index</span>
   </div>
 
   <div class="stats ps-p3" id="stats"></div>
