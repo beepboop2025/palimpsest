@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
+import core.safe_fetch as safe_fetch
 from scripts import dispatch_publication_contract
 
 
@@ -197,3 +198,164 @@ def test_actions_environment_requires_explicit_narrow_token() -> None:
                 "GITHUB_REPOSITORY": "beepboop2025/palimpsest",
             }
         )
+
+
+# The default opener sends the dispatch through core.safe_fetch. Only DNS and the
+# socket dial are replaced, so the real policy, address checks and header rules run.
+GITHUB_API_IP = "140.82.112.6"
+
+
+class _WireResponse:
+    def __init__(self, status: int, *, headers: dict[str, str] | None = None) -> None:
+        self.status = status
+        self.headers = dict(headers or {})
+        self.closed = False
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        for key, value in self.headers.items():
+            if key.lower() == name.lower():
+                return value
+        return default
+
+    def getheaders(self) -> list[tuple[str, str]]:
+        return list(self.headers.items())
+
+    def read(self, _limit: int) -> bytes:
+        return b""
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _WireConn:
+    def __init__(self, response: _WireResponse) -> None:
+        self.response = response
+        self.requested: tuple[object, ...] | None = None
+        self.closed = False
+
+    def request(self, method, path, body=None, headers=None) -> None:
+        self.requested = (method, path, body, dict(headers or {}))
+
+    def getresponse(self) -> _WireResponse:
+        return self.response
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _wire(monkeypatch, statuses: list[int], *, address: str = GITHUB_API_IP):
+    def getaddrinfo(host, *_args, **_kwargs):
+        assert host == "api.github.com", host
+        return [(2, 1, 6, "", (address, 0))]
+
+    dials: list[tuple[str, str, int, _WireConn]] = []
+
+    def connect(scheme, host, ip, port, timeout, ctx):
+        status = statuses.pop(0)
+        headers = {"Location": "https://example.org/elsewhere"} if 300 <= status < 400 else {}
+        conn = _WireConn(_WireResponse(status, headers=headers))
+        dials.append((host, ip, port, conn))
+        return conn
+
+    monkeypatch.setattr(safe_fetch.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(safe_fetch, "_connect", connect)
+    return dials
+
+
+def test_default_opener_posts_through_the_hardened_transport(monkeypatch) -> None:
+    dials = _wire(monkeypatch, [204])
+
+    dispatch_publication_contract.dispatch(
+        "c" * 40,
+        scope="complete",
+        repository="beepboop2025/palimpsest",
+        token="secret-token",
+    )
+
+    assert len(dials) == 1
+    host, ip, port, conn = dials[0]
+    assert (host, ip, port) == ("api.github.com", GITHUB_API_IP, 443)
+    method, path, body, headers = conn.requested
+    assert (method, path) == ("POST", "/repos/beepboop2025/palimpsest/dispatches")
+    assert json.loads(body) == {
+        "event_type": "publication_contract",
+        "client_payload": {"sha": "c" * 40, "scope": "complete"},
+    }
+    assert headers["Authorization"] == "Bearer secret-token"
+    assert conn.closed
+
+
+def test_default_opener_never_replays_the_token_through_a_redirect(monkeypatch) -> None:
+    dials = _wire(monkeypatch, [307])
+    delays: list[float] = []
+
+    with pytest.raises(dispatch_publication_contract.DispatchError, match="HTTP 307"):
+        dispatch_publication_contract.dispatch(
+            "d" * 40,
+            scope="complete",
+            repository="beepboop2025/palimpsest",
+            token="secret-token",
+            sleeper=delays.append,
+        )
+
+    # A 3xx is final: one request, to GitHub only, and no retry.
+    assert [(host, ip) for host, ip, _port, _conn in dials] == [
+        ("api.github.com", GITHUB_API_IP)
+    ]
+    assert delays == []
+
+
+def test_default_opener_retries_transient_statuses_with_a_bound(monkeypatch) -> None:
+    dials = _wire(monkeypatch, [503, 429, 204])
+    delays: list[float] = []
+
+    dispatch_publication_contract.dispatch(
+        "e" * 40,
+        scope="complete",
+        repository="beepboop2025/palimpsest",
+        token="secret-token",
+        sleeper=delays.append,
+    )
+
+    assert len(dials) == 3
+    assert delays == [2.0, 4.0]
+
+
+def test_default_opener_treats_a_non_public_answer_as_a_failed_attempt(
+    monkeypatch,
+) -> None:
+    dials = _wire(monkeypatch, [204, 204, 204, 204], address="10.1.2.3")
+    delays: list[float] = []
+
+    with pytest.raises(
+        dispatch_publication_contract.DispatchError, match="BlockedAddressError"
+    ):
+        dispatch_publication_contract.dispatch(
+            "f" * 40,
+            scope="complete",
+            repository="beepboop2025/palimpsest",
+            token="secret-token",
+            sleeper=delays.append,
+        )
+
+    assert dials == []
+    assert delays == [2.0, 4.0, 6.0]
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.org/repos/beepboop2025/palimpsest/dispatches",
+    "http://api.github.com/repos/beepboop2025/palimpsest/dispatches",
+    "https://api.github.com/repos/beepboop2025/palimpsest/dispatches?x=1",
+    "https://api.github.com/repos/beepboop2025/palimpsest/actions/runs",
+    "https://api.github.com:8443/repos/beepboop2025/palimpsest/dispatches",
+])
+def test_dispatch_policy_admits_only_the_repository_dispatch_route(url: str) -> None:
+    with pytest.raises(safe_fetch.FetchError):
+        dispatch_publication_contract._github_dispatch_policy(url)  # noqa: SLF001
+
+
+def test_dispatch_policy_admits_the_route_it_builds() -> None:
+    dispatch_publication_contract._github_dispatch_policy(  # noqa: SLF001
+        "https://api.github.com/repos/beepboop2025/palimpsest/dispatches"
+    )
+

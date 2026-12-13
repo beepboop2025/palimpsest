@@ -18,22 +18,18 @@ This module NEVER executes a byte it fetches; it returns bytes/text for a parser
 untrusted data. GET and POST are supported. POST bodies are bounded and are never replayed
 through redirects. Standard-library only. See SECURITY-HARDENING.md for the full threat model.
 
-STATUS: WIRED AT NARROW PUBLICATION BOUNDARIES. The optional Nemesis snapshot importer uses
-this path with redirects disabled before accepting a configured external HTTPS document; the
-fixed-origin BLEEDTHROUGH importer does the same for the prober's coarse public aggregate; the
-host-snapshot importer does the same for Hetzner-published peer-context, GreatFire cache,
-public-deletion ledgers, and public Baike HTML snapshots; and the closed RSS/Atom evidence
-wire uses the byte interface for every reviewed feed. Other live observatory collectors still
-use their declared legacy clients. This module protects those named imports while remaining
-the migration target for the collector inventory.
+STATUS: THE COLLECTORS' EGRESS PATH. The HTTP(S) collectors in collectors/ use this module
+directly or through the fetch function their runner injects, as do the censorwatch fetcher, the
+refresh and import scripts and the publication helpers. Buffered reads use
+``safe_fetch_response``, ``safe_fetch_bytes`` or ``safe_fetch``; a collector that must stream a
+large object to disk (the gated OONI S3 warehouse) uses ``safe_stream_response``, which keeps
+the same address validation, IP pinning, TLS and header rules and never follows a redirect.
 
-The inventory of what still has to move includes every un-hardened egress call site, each with the
-honest reason it has not moved yet (streaming/async-only paths, the deliberately-independent
-witness, the pinned-IP CDN probe that is structurally outside this design). It lives in
-tests/test_egress_policy.py. That test fails on any NEW
-un-hardened call site, so the gap can only shrink. Shrinking `_ALLOWED` there IS the
-migration; when the last collector caller lands, update this note (the test enforces that
-too, in both directions).
+What does not route through here is the short list in tests/test_egress_policy.py, each entry
+with the reason it is structurally outside this design: a raw DNS prober, plaintext whois/43, a
+pinned-IP CDN probe, a loopback model backend, an internal render gateway, the
+deliberately-independent witness and host tools, and this module itself. That test fails on any
+NEW direct client, so the list can only shrink.
 """
 
 from __future__ import annotations
@@ -44,7 +40,8 @@ import re
 import socket
 import ssl
 import zlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
@@ -525,6 +522,112 @@ def safe_fetch(
         proxy=proxy,
         url_policy=url_policy,
     ).decode("utf-8", "replace")
+
+
+class SafeStream:
+    """One live response from :func:`safe_stream_response`, read in bounded chunks.
+
+    ``read`` returns the entity bytes exactly as the server sent them: no
+    Content-Encoding is removed, because a streaming caller stores, hashes and
+    validates the bytes it was sent. The total returned can never exceed the
+    caller's ``max_bytes``; one byte more raises :class:`ResponseTooLarge`.
+    A 3xx arrives here as its status. It is never followed.
+    """
+
+    def __init__(self, response, *, url: str, max_bytes: int) -> None:
+        self._response = response
+        self._max_bytes = max_bytes
+        self._remaining = max_bytes
+        self.status = int(response.status)
+        self.headers = getattr(response, "headers", None) or {}
+        self.url = url
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        getheader = getattr(self._response, "getheader", None)
+        if callable(getheader):
+            return getheader(name, default)
+        return self.headers.get(name, default)
+
+    def read(self, size: int = -1) -> bytes:
+        if isinstance(size, bool) or not isinstance(size, int):
+            raise FetchError("read size must be an integer")
+        if self._remaining < 0:
+            raise ResponseTooLarge(f"streamed body exceeds {self._max_bytes} bytes")
+        wanted = self._remaining + 1 if size < 0 else min(size, self._remaining + 1)
+        try:
+            chunk = self._response.read(wanted)
+        except http.client.HTTPException as exc:
+            raise FetchError("response stream ended before its declared length") from exc
+        if len(chunk) > self._remaining:
+            self._remaining = -1
+            raise ResponseTooLarge(f"streamed body exceeds {self._max_bytes} bytes")
+        self._remaining -= len(chunk)
+        return chunk
+
+
+@contextmanager
+def safe_stream_response(
+    url: str,
+    *,
+    max_bytes: int,
+    timeout: float = DEFAULT_TIMEOUT,
+    headers: Mapping[str, str] | None = None,
+    url_policy: Callable[[str], None] | None = None,
+) -> Iterator[SafeStream]:
+    """Open one public HTTP(S) GET and yield it for bounded streaming.
+
+    For callers that must stream a large object to disk instead of buffering it.
+    The request gets the same protections as :func:`safe_fetch_response`: the
+    URL and caller policy are checked, every resolved address must be public,
+    the connection is pinned to a validated address with TLS 1.2 or newer
+    verified against the real host name, and caller headers are bounded.
+    Differences, all deliberate: GET only; redirects are never followed (a 3xx
+    is yielded for the caller to refuse); no proxy, ambient or explicit; and no
+    decompression. A declared Content-Length above ``max_bytes`` is refused
+    before the body is read, and the yielded stream never returns more than
+    ``max_bytes`` bytes in total. The connection is closed when the block exits,
+    on every path.
+    """
+    _validate_limits(max_bytes, timeout, 0)
+    parts, host, port = _validated_url_parts(url, url_policy)
+    pinned = _validate_public(host)
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    req_headers = _request_headers(headers, cross_origin=False)
+    ctx = ssl.create_default_context()  # cert + hostname verification ON by default
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    conn = None
+    resp = None
+    last_transport_error: OSError | http.client.HTTPException | None = None
+    for _family, ip in dict.fromkeys(pinned):
+        candidate = None
+        try:
+            candidate = _connect(parts.scheme, host, ip, port, timeout, ctx)
+            candidate.request("GET", path, headers=req_headers)
+            resp = candidate.getresponse()
+            conn = candidate
+            break
+        except (OSError, http.client.HTTPException) as exc:
+            last_transport_error = exc
+            if candidate is not None:
+                candidate.close()
+    if conn is None or resp is None:
+        if last_transport_error is not None:
+            raise FetchError(f"transport failed for public host {host!r}") from (
+                last_transport_error
+            )
+        raise FetchError(f"no usable pinned addresses for {host!r}")
+    try:
+        _declared_content_length(resp, max_bytes)
+        yield SafeStream(resp, url=url, max_bytes=max_bytes)
+    finally:
+        try:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                close()
+        finally:
+            conn.close()
 
 
 def _validate_proxy_url(proxy: str) -> None:

@@ -18,10 +18,18 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import Request
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.safe_fetch import FetchError, safe_fetch_response  # noqa: E402
+
+GITHUB_API_HOST = "api.github.com"
+DISPATCH_RESPONSE_MAX_BYTES = 4096
 CONTRACT_EVENT_TYPE = "publication_contract"
 GRAPH_DIRTY_EVENT_TYPE = "publication_graph_dirty"
 CONTRACT_SCOPES = frozenset({"complete", "source"})
@@ -74,6 +82,57 @@ def _retryable_status(status: int) -> bool:
     return status == 429 or 500 <= status <= 599
 
 
+def _github_dispatch_policy(url: str) -> None:
+    """Admit only the repository dispatch route on the GitHub API origin."""
+    parts = urlsplit(url)
+    path = parts.path.split("/")
+    if (
+        parts.scheme != "https"
+        or parts.hostname != GITHUB_API_HOST
+        or parts.port not in (None, 443)
+        or parts.query
+        or parts.fragment
+        or len(path) != 5
+        or path[0] != ""
+        or path[1] != "repos"
+        or path[4] != "dispatches"
+        or REPOSITORY_RE.fullmatch(f"{path[2]}/{path[3]}") is None
+    ):
+        raise FetchError("the dispatch helper may only POST a repository dispatch")
+
+
+class _DispatchResponse:
+    """The response shape the dispatch loop reads, over one bounded response."""
+
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status = status
+        self._body = body
+
+    def read(self, limit: int) -> bytes:
+        return self._body[:limit]
+
+    def close(self) -> None:
+        return None
+
+
+def _safe_open(request: Request, *, timeout: float) -> _DispatchResponse:
+    """Send the dispatch through core.safe_fetch: public pinned address, verified
+    TLS, a bounded body and no redirect. A 3xx is returned as its status, so the
+    token is never replayed to another location."""
+    response = safe_fetch_response(
+        request.full_url,
+        method=request.get_method(),
+        body=request.data,
+        max_bytes=DISPATCH_RESPONSE_MAX_BYTES,
+        timeout=timeout,
+        max_redirects=0,
+        headers=dict(request.header_items()),
+        url_policy=_github_dispatch_policy,
+        return_redirect_response=True,
+    )
+    return _DispatchResponse(response.status, response.body)
+
+
 def _dispatch_event(
     event_type: str,
     payload: Mapping[str, str],
@@ -117,7 +176,7 @@ def _dispatch_event(
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    open_request = opener or urlopen
+    open_request = opener or _safe_open
     last_detail = "request was not attempted"
     for attempt in range(1, attempts + 1):
         retryable = False
@@ -136,7 +195,7 @@ def _dispatch_event(
         except HTTPError as error:
             retryable = _retryable_status(error.code)
             last_detail = f"GitHub returned HTTP {error.code}"
-        except (OSError, URLError) as error:
+        except (OSError, URLError, FetchError) as error:
             retryable = True
             last_detail = f"GitHub request failed: {type(error).__name__}"
 
