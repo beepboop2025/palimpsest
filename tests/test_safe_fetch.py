@@ -20,6 +20,7 @@ from core.safe_fetch import (
     safe_fetch,
     safe_fetch_bytes,
     safe_fetch_response,
+    safe_stream_response,
 )
 
 
@@ -661,3 +662,123 @@ def test_proxy_can_return_post_redirect_without_following(monkeypatch):
     assert result.body == b"queued"
     assert result.headers["Location"] == "https://8.8.8.8/must-not-open"
     assert calls == [(PUBLIC_LITERAL, "POST", 2.0)]
+
+
+# ── Streaming GET: same guards, bounded reads, no redirects, no decoding ──────────────
+class _FakeStreamResponse(_FakeBodyResponse):
+    def __init__(self, body, *, status=200, headers=None):
+        super().__init__(body, status=status, headers=headers)
+        self._offset = 0
+
+    def read(self, n):
+        chunk = self._body[self._offset:self._offset + n]
+        self._offset += len(chunk)
+        return chunk
+
+
+def test_stream_reads_raw_bytes_in_bounded_chunks(monkeypatch):
+    payload = zlib.compress(b"x" * 4096)
+    conn = _FakeConn(_FakeStreamResponse(payload, headers={"Content-Encoding": "deflate"}))
+    monkeypatch.setattr(sf, "_connect", lambda *_args, **_kwargs: conn)
+
+    with safe_stream_response(
+        PUBLIC_LITERAL, max_bytes=len(payload), timeout=1.0,
+        headers={"Accept-Encoding": "identity"},
+    ) as stream:
+        assert stream.status == 200
+        chunks = []
+        while True:
+            chunk = stream.read(7)
+            if not chunk:
+                break
+            chunks.append(chunk)
+
+    # The stream never decodes: the caller stores exactly the bytes that were sent.
+    assert b"".join(chunks) == payload
+    assert conn.requested[0:3] == ("GET", "/start", None)
+    assert conn.requested[3]["Accept-Encoding"] == "identity"
+    assert conn.closed
+
+
+def test_stream_refuses_one_byte_beyond_the_cap(monkeypatch):
+    conn = _FakeConn(_FakeStreamResponse(b"a" * 11))
+    monkeypatch.setattr(sf, "_connect", lambda *_args, **_kwargs: conn)
+
+    with pytest.raises(ResponseTooLarge):
+        with safe_stream_response(PUBLIC_LITERAL, max_bytes=10, timeout=1.0) as stream:
+            stream.read(-1)
+    assert conn.closed
+
+
+def test_stream_refuses_a_declared_length_above_the_cap_before_reading(monkeypatch):
+    conn = _FakeConn(_FakeStreamResponse(b"", headers={"Content-Length": "11"}))
+    monkeypatch.setattr(sf, "_connect", lambda *_args, **_kwargs: conn)
+
+    with pytest.raises(ResponseTooLarge):
+        with safe_stream_response(PUBLIC_LITERAL, max_bytes=10, timeout=1.0):
+            raise AssertionError("the block must not run")
+    assert conn.closed
+
+
+def test_stream_yields_a_redirect_without_following_it(monkeypatch):
+    opened = []
+
+    def connect(scheme, host, ip, port, timeout, ctx):
+        opened.append(ip)
+        return _FakeConn(_FakeStreamResponse(
+            b"", status=302, headers={"Location": "http://169.254.169.254/"}
+        ))
+
+    monkeypatch.setattr(sf, "_connect", connect)
+    with safe_stream_response(PUBLIC_LITERAL, max_bytes=10, timeout=1.0) as stream:
+        assert stream.status == 302
+        assert stream.getheader("Location") == "http://169.254.169.254/"
+    assert opened == ["93.184.216.34"]
+
+
+def test_stream_blocks_non_public_hosts_before_connecting(monkeypatch):
+    monkeypatch.setattr(
+        sf, "_connect",
+        lambda *_a, **_k: pytest.fail("a non-public host must never be dialled"),
+    )
+    with pytest.raises(BlockedAddressError):
+        with safe_stream_response("http://127.0.0.1/x", max_bytes=10, timeout=1.0):
+            pass
+
+
+def test_stream_applies_the_caller_policy_and_header_rules(monkeypatch):
+    monkeypatch.setattr(
+        sf, "_connect",
+        lambda *_a, **_k: pytest.fail("a refused request must never be dialled"),
+    )
+
+    def policy(_url):
+        raise FetchError("not this origin")
+
+    with pytest.raises(FetchError, match="not this origin"):
+        with safe_stream_response(
+            PUBLIC_LITERAL, max_bytes=10, timeout=1.0, url_policy=policy
+        ):
+            pass
+    with pytest.raises(FetchError, match="transport-controlled"):
+        with safe_stream_response(
+            PUBLIC_LITERAL, max_bytes=10, timeout=1.0, headers={"Host": "evil"}
+        ):
+            pass
+
+
+def test_stream_closes_the_connection_when_the_block_raises(monkeypatch):
+    conn = _FakeConn(_FakeStreamResponse(b"abc"))
+    monkeypatch.setattr(sf, "_connect", lambda *_args, **_kwargs: conn)
+
+    with pytest.raises(RuntimeError, match="caller failed"):
+        with safe_stream_response(PUBLIC_LITERAL, max_bytes=10, timeout=1.0):
+            raise RuntimeError("caller failed")
+    assert conn.closed
+    assert conn._response.closed
+
+
+def test_stream_requires_a_positive_integer_cap():
+    with pytest.raises(FetchError, match="max_bytes"):
+        with safe_stream_response(PUBLIC_LITERAL, max_bytes=0, timeout=1.0):
+            pass

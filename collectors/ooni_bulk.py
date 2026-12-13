@@ -38,6 +38,7 @@ except ImportError:  # pragma: no cover - production dependencies require it
     DefusedXmlException = ValueError
 
 from core.governance import KillSwitch
+from core.safe_fetch import FetchError, ResponseTooLarge, safe_stream_response
 
 
 UTC = timezone.utc
@@ -188,28 +189,83 @@ class RunBudget:
         self.consumed += amount
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """S3 should never redirect the fixed endpoint; refuse if it tries."""
-
-    def redirect_request(self, *_args, **_kwargs):
-        return None
-
-
-def _build_direct_opener():
-    # urllib installs an environment-aware ProxyHandler by default. The OONI
-    # lane is fixed-host direct egress, so ambient HTTPS_PROXY settings must
-    # not be able to redirect private warehouse traffic through a proxy.
-    return urllib.request.build_opener(
-        urllib.request.ProxyHandler({}),
-        _NoRedirect(),
-    )
+# Every production request goes through core.safe_fetch's streaming transport:
+# each resolved address must be public, the connection is pinned to a validated
+# address with verified TLS 1.2 or newer, no redirect is followed and no proxy,
+# ambient or explicit, is used. This ceiling is the transport's own backstop;
+# the exact per-listing, per-object and per-run caps below always bind first,
+# and load_config refuses a configured cap above it.
+_TRANSPORT_CEILING_BYTES = 4 * 1024 * 1024 * 1024
 
 
-_URL_OPENER = _build_direct_opener()
+def _approved_origin_policy(url: str) -> None:
+    """Admit only the approved public OONI S3 origin, on every request."""
+
+    parts = urllib.parse.urlsplit(url)
+    _bucket, approved_host = _APPROVED_SOURCE
+    if (
+        parts.scheme != "https"
+        or parts.hostname != approved_host
+        or parts.port not in (None, 443)
+    ):
+        raise FetchError("OONI bulk requests may reach only the approved S3 origin")
 
 
-def _open_url(request: urllib.request.Request, *, timeout: float):
-    return _URL_OPENER.open(request, timeout=timeout)
+class _StreamResponse:
+    """The response shape this module reads, over core.safe_fetch.SafeStream."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self.status = stream.status
+        self.headers = stream.headers
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return self._stream.read(size)
+        except ResponseTooLarge as exc:
+            raise LimitExceeded("response exceeds the OONI transport ceiling") from exc
+        except FetchError as exc:
+            raise TransportError("OONI S3 response stream failed") from exc
+
+
+class _SafeOpen:
+    """Context manager returned by _open_url; closes the connection on every path."""
+
+    def __init__(self, request: urllib.request.Request, *, timeout: float) -> None:
+        self._request = request
+        self._timeout = timeout
+        self._context: Any = None
+
+    def __enter__(self) -> _StreamResponse:
+        if self._request.get_method() != "GET" or self._request.data is not None:
+            raise TransportError("OONI bulk requests are GET only")
+        context = safe_stream_response(
+            self._request.full_url,
+            max_bytes=_TRANSPORT_CEILING_BYTES,
+            timeout=self._timeout,
+            headers=dict(self._request.header_items()),
+            url_policy=_approved_origin_policy,
+        )
+        try:
+            stream = context.__enter__()
+        except ResponseTooLarge as exc:
+            raise LimitExceeded("response exceeds the OONI transport ceiling") from exc
+        except FetchError as exc:
+            raise TransportError(
+                f"OONI S3 request refused by the hardened transport: {exc}"
+            ) from exc
+        self._context = context
+        return _StreamResponse(stream)
+
+    def __exit__(self, exc_type, exc, traceback) -> bool:
+        context, self._context = self._context, None
+        if context is None:
+            return False
+        return bool(context.__exit__(exc_type, exc, traceback))
+
+
+def _open_url(request: urllib.request.Request, *, timeout: float) -> _SafeOpen:
+    return _SafeOpen(request, timeout=timeout)
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -324,6 +380,14 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> BulkConfig:
     )
     if limits.object_bytes > limits.run_bytes:
         raise ConfigurationError("limits.object_bytes cannot exceed limits.run_bytes")
+    if (
+        limits.object_bytes > _TRANSPORT_CEILING_BYTES
+        or limits.listing_response_bytes > _TRANSPORT_CEILING_BYTES
+    ):
+        raise ConfigurationError(
+            "limits.object_bytes and limits.listing_response_bytes cannot exceed "
+            "the 4 GiB transport ceiling"
+        )
     if limits.run_bytes > limits.source_quota_bytes:
         raise ConfigurationError("limits.run_bytes cannot exceed limits.source_quota_bytes")
     if limits.json_line_bytes > limits.uncompressed_object_bytes:

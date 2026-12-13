@@ -109,35 +109,31 @@ What is explicitly **not** in the model: "hacking back" (out of scope by design 
 
 ## 2. Client self-defence — `core/safe_fetch.py`
 
-**State this accurately, because the gap matters.** `core/safe_fetch.py` is a written, tested,
-standard-library-only hardened fetch. Its first production caller is the optional
-`scripts/import_nemesis_snapshot.py` publication bridge, which permits one operator-configured
-HTTPS endpoint and disables redirects. **No live collector calls it yet.** It protects that
-narrow import boundary today and remains the intended egress chokepoint for the collectors.
+**State this accurately.** `core/safe_fetch.py` is a written, tested, standard-library-only
+hardened fetch, and it is the collectors' egress path. The HTTP(S) collectors under
+`collectors/` call it directly or through the fetch function their runner injects, and so do
+the censorwatch fetcher, the refresh and import scripts and the publication helpers: buffered
+reads through `safe_fetch_response`, `safe_fetch_bytes` or `safe_fetch`, and the gated OONI S3
+warehouse, which streams multi-gigabyte objects to disk, through `safe_stream_response`. The streaming entry point keeps the same address validation,
+IP pinning, TLS and header rules; it is GET only, never follows a redirect, never decodes the
+body and never returns more than the caller's byte cap.
 
-What the live reads actually do today: a plain `urllib.request.urlopen`, or an
-`httpx.AsyncClient` on the async paths. Most carry a timeout and about half carry an explicit
-byte cap; TLS is verified because that is urllib's and httpx's default. None of them get the
-SSRF/private-address guard, the per-redirect re-validation, the IP pinning against DNS
-rebinding, the decompression-bomb cap, or the scheme allow-list.
-
-Rather than restate that inventory in prose where it would rot, it is **kept as a test**:
+What does not go through it is a short list, **kept as a test**:
 [`tests/test_egress_policy.py`](tests/test_egress_policy.py) scans every first-party directory
 for direct-egress call sites and fails unless each one is listed with a one-line justification.
-That list is the authoritative, current inventory of un-hardened egress — each entry a named
-piece of attack surface, with the honest reason it has not moved (async-only path, a POST body
-this GET-only fetch cannot carry, a deliberately pinned-IP CDN probe that is structurally
-outside the design, a loopback Ollama backend the SSRF guard would correctly refuse). Shrinking
-that list *is* the migration; growing it silently is not possible, because a new un-hardened
-call site fails the suite.
+Every remaining entry is structurally outside this design: the raw DNS prober, plaintext
+whois/43, the pinned-IP CDN probe, the loopback model backend, the internal render gateway,
+the deliberately independent witness and host tools under `ops/`, the isolated MCP runtime and
+its release smoke, and `safe_fetch` itself. A new direct client fails the suite, so the list can
+only shrink. The scan covers every client family, including a bare `urlopen` reference and a
+directly opened `http.client` connection, and the same test holds one sample line per family so
+that narrowing the pattern cannot drop a family without a failure.
 
-Two things keep the collector gap survivable in the meantime. Every live collector read is an anonymous request to
-a **hard-coded, first-party-chosen URL** — no collector fetches a URL supplied by the surface it
-is reading, which is what makes the missing SSRF guard a latent risk rather than an open door.
-And nothing fetched is ever executed (§5). Until the list empties, read the rest of this section
-as a description of a capability that exists and is tested, not of a control that is deployed.
+Two further facts hold for every collector read. It is an anonymous request to a **hard-coded,
+first-party-chosen URL**: no collector fetches a URL supplied by the surface it is reading. And
+nothing fetched is ever executed (§5).
 
-What `safe_fetch()` provides once a caller does use it is below. It is standard-library only, so
+What `safe_fetch()` provides is below. It is standard-library only, so
 the whole defence is auditable in one short file. Any refusal raises a `FetchError` (or a
 subclass), which the caller treats as an **abstention**, never a false zero (see §5).
 
@@ -186,8 +182,9 @@ before either generic UNDERTEXT client path and its collector has no live client
 These defences are pinned by offline tests in
 [`tests/test_safe_fetch.py`](tests/test_safe_fetch.py): loopback and metadata IPs are refused,
 non-http schemes are rejected, an oversized body raises `ResponseTooLarge`, and a real gzip
-bomb (≈1 MB from under 2 KB on the wire) is rejected by the decompression cap. Those tests
-exercise the module directly — they prove the guard works, not that anything is behind it.
+bomb (≈1 MB from under 2 KB on the wire) is rejected by the decompression cap. The streaming tests in
+the same file, and the OONI warehouse and dispatch-helper tests, run the real guard with only
+DNS and the socket dial replaced.
 
 **No-dangerous-sinks guard.** [`tests/test_no_dangerous_sinks.py`](tests/test_no_dangerous_sinks.py)
 scans every collection/processing path (`collectors`, `processors`, `core`, `censorwatch`,
