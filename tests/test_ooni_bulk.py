@@ -14,8 +14,9 @@ from types import SimpleNamespace
 
 import pytest
 
+import core.safe_fetch as safe_fetch
+from collectors import ooni_bulk
 from collectors.ooni_bulk import (
-    _build_direct_opener,
     BulkConfig,
     ConfigurationError,
     LimitExceeded,
@@ -23,6 +24,7 @@ from collectors.ooni_bulk import (
     METHOD_VERSION,
     RunBudget,
     S3Object,
+    TransportError,
     ValidationError,
     download_object,
     ingest_hour,
@@ -77,27 +79,245 @@ class Response:
         return False
 
 
-def test_direct_opener_ignores_https_proxy_and_keeps_redirects_disabled(monkeypatch):
+# The production opener routes through core.safe_fetch.safe_stream_response. These
+# tests replace only DNS and the socket dial, so the real URL policy, address
+# validation, header rules, redirect refusal and stream caps all run.
+S3_HOST = "ooni-data-eu-fra.s3.amazonaws.com"
+S3_PUBLIC_IP = "52.95.150.10"
+
+
+class _WireResponse:
+    """Shaped like http.client.HTTPResponse: status, headers, getheader, read, close."""
+
+    def __init__(self, body: bytes, *, status: int = 200, headers=None):
+        self._body = io.BytesIO(body)
+        self.status = status
+        self.headers = dict(headers or {})
+        self.closed = False
+
+    def getheader(self, name, default=None):
+        for key, value in self.headers.items():
+            if key.lower() == name.lower():
+                return value
+        return default
+
+    def read(self, size=-1):
+        return self._body.read(size)
+
+    def close(self):
+        self.closed = True
+
+
+class _WireConn:
+    def __init__(self, response):
+        self.response = response
+        self.closed = False
+        self.requested = None
+
+    def request(self, method, path, body=None, headers=None):
+        self.requested = (method, path, body, dict(headers or {}))
+
+    def getresponse(self):
+        return self.response
+
+    def close(self):
+        self.closed = True
+
+
+def _resolve_s3_publicly(monkeypatch, address=S3_PUBLIC_IP):
+    def getaddrinfo(host, *_args, **_kwargs):
+        assert host == S3_HOST, host
+        return [(2, 1, 6, "", (address, 0))]
+
+    monkeypatch.setattr(safe_fetch.socket, "getaddrinfo", getaddrinfo)
+
+
+def _dial(monkeypatch, respond):
+    dials = []
+
+    def connect(scheme, host, ip, port, timeout, ctx):
+        conn = _WireConn(respond(len(dials)))
+        dials.append((scheme, host, ip, port, conn))
+        return conn
+
+    monkeypatch.setattr(safe_fetch, "_connect", connect)
+    return dials
+
+
+def _s3_request(path="/raw/x.jsonl.gz", headers=None):
+    return urllib.request.Request(
+        f"https://{S3_HOST}{path}",
+        headers=headers or {"User-Agent": "test-agent", "Accept-Encoding": "identity"},
+    )
+
+
+def test_production_opener_pins_the_validated_address_and_ignores_ambient_proxy(
+    monkeypatch,
+):
     proxy = "http://127.0.0.1:65534"
     monkeypatch.setenv("HTTPS_PROXY", proxy)
     monkeypatch.setenv("https_proxy", proxy)
-    opener = _build_direct_opener()
+    _resolve_s3_publicly(monkeypatch)
+    body = b"\x1f\x8b raw gzip bytes stay raw"
+    dials = _dial(
+        monkeypatch,
+        lambda _n: _WireResponse(body, headers={"Content-Length": str(len(body)), "ETag": '"e"'}),
+    )
+    request = _s3_request(headers={
+        "User-Agent": "test-agent",
+        "Accept-Encoding": "identity",
+        "If-Match": '"e"',
+    })
 
-    proxy_handlers = [
-        handler
-        for handler in opener.handlers
-        if isinstance(handler, urllib.request.ProxyHandler)
-    ]
-    redirect_handlers = [
-        handler
-        for handler in opener.handlers
-        if type(handler).__name__ == "_NoRedirect"
-    ]
-    # An explicit empty ProxyHandler suppresses urllib's default
-    # environment-derived handler and contributes no proxy methods itself.
-    assert proxy_handlers == []
-    assert len(redirect_handlers) == 1
-    assert redirect_handlers[0].redirect_request() is None
+    with ooni_bulk._open_url(request, timeout=3) as response:
+        assert response.status == 200
+        assert response.headers.get("ETag") == '"e"'
+        assert response.read(1024) == body
+
+    assert len(dials) == 1
+    scheme, host, ip, port, conn = dials[0]
+    # The dial goes to the validated public address, never to the ambient proxy.
+    assert (scheme, host, ip, port) == ("https", S3_HOST, S3_PUBLIC_IP, 443)
+    method, path, sent_body, sent_headers = conn.requested
+    assert (method, path, sent_body) == ("GET", "/raw/x.jsonl.gz", None)
+    assert sent_headers["User-agent"] == "test-agent"
+    assert sent_headers["Accept-encoding"] == "identity"
+    assert sent_headers["If-match"] == '"e"'
+    assert conn.closed and conn.response.closed
+
+
+def test_production_opener_never_follows_a_redirect(monkeypatch, tmp_path):
+    config = load_config(_write_config(tmp_path / "config.json"))
+    _resolve_s3_publicly(monkeypatch)
+    dials = _dial(
+        monkeypatch,
+        lambda _n: _WireResponse(
+            b"", status=302, headers={"Location": "http://169.254.169.254/latest/meta-data/"}
+        ),
+    )
+
+    with pytest.raises(TransportError):
+        list_scope_objects(config, HOUR, "CN", "webconnectivity")
+
+    # network_retries is 0 in this config: one dial, to S3 only. The Location
+    # target was never resolved or contacted.
+    assert [(host, ip) for _s, host, ip, _p, _c in dials] == [(S3_HOST, S3_PUBLIC_IP)]
+    assert dials[0][4].closed
+
+
+@pytest.mark.parametrize("address", ["10.0.0.7", "127.0.0.1", "169.254.169.254"])
+def test_production_opener_refuses_a_non_public_answer_before_dialing(
+    monkeypatch, address
+):
+    _resolve_s3_publicly(monkeypatch, address=address)
+    dials = _dial(monkeypatch, lambda _n: _WireResponse(b"never"))
+
+    with pytest.raises(TransportError, match="hardened transport"):
+        with ooni_bulk._open_url(_s3_request(), timeout=3):
+            pass
+
+    assert dials == []
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.org/raw/x.jsonl.gz",
+    "http://ooni-data-eu-fra.s3.amazonaws.com/raw/x.jsonl.gz",
+    "https://ooni-data-eu-fra.s3.amazonaws.com:8443/raw/x.jsonl.gz",
+])
+def test_production_opener_admits_only_the_approved_origin(monkeypatch, url):
+    def no_dns(*_args, **_kwargs):
+        raise AssertionError("a refused origin must not reach DNS")
+
+    monkeypatch.setattr(safe_fetch.socket, "getaddrinfo", no_dns)
+    dials = _dial(monkeypatch, lambda _n: _WireResponse(b"never"))
+
+    with pytest.raises(TransportError):
+        with ooni_bulk._open_url(urllib.request.Request(url), timeout=3):
+            pass
+
+    assert dials == []
+
+
+def test_production_opener_is_get_only(monkeypatch):
+    dials = _dial(monkeypatch, lambda _n: _WireResponse(b"never"))
+    request = urllib.request.Request(
+        f"https://{S3_HOST}/raw/x.jsonl.gz", data=b"payload", method="POST"
+    )
+
+    with pytest.raises(TransportError, match="GET only"):
+        with ooni_bulk._open_url(request, timeout=3):
+            pass
+
+    assert dials == []
+
+
+def test_production_opener_refuses_a_declared_length_above_the_ceiling(monkeypatch):
+    _resolve_s3_publicly(monkeypatch)
+    too_large = str(ooni_bulk._TRANSPORT_CEILING_BYTES + 1)
+    dials = _dial(
+        monkeypatch, lambda _n: _WireResponse(b"", headers={"Content-Length": too_large})
+    )
+
+    with pytest.raises(LimitExceeded, match="transport ceiling"):
+        with ooni_bulk._open_url(_s3_request(), timeout=3):
+            pass
+
+    assert dials[0][4].closed
+
+
+def test_config_refuses_caps_above_the_transport_ceiling(tmp_path):
+    document = _config_document()
+    document["limits"]["object_bytes"] = ooni_bulk._TRANSPORT_CEILING_BYTES + 1
+    document["limits"]["run_bytes"] = ooni_bulk._TRANSPORT_CEILING_BYTES + 1
+    document["limits"]["source_quota_bytes"] = ooni_bulk._TRANSPORT_CEILING_BYTES + 1
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match="transport ceiling"):
+        load_config(path)
+
+
+def test_ingest_through_the_hardened_transport_end_to_end(monkeypatch, tmp_path):
+    """The whole hour, listing and object, through the production opener with only
+    DNS and the dial replaced."""
+    config = _write_config(tmp_path / "config.json")
+    body = _jsonl_gzip(_record(), _record(test_keys={"accessible": True}))
+    router = S3Router(body)
+    _resolve_s3_publicly(monkeypatch)
+    paths = []
+
+    def connect(scheme, host, ip, port, timeout, ctx):
+        assert (scheme, host, ip, port) == ("https", S3_HOST, S3_PUBLIC_IP, 443)
+
+        class _RoutedConn(_WireConn):
+            def request(self, method, path, body=None, headers=None):
+                super().request(method, path, body, headers)
+                paths.append(path)
+                fake = router(
+                    urllib.request.Request(f"https://{S3_HOST}{path}"), timeout=timeout
+                )
+                headers_out = dict(getattr(fake, "headers", {}) or {})
+                self.response = _WireResponse(fake.read(), headers=headers_out)
+
+        return _RoutedConn(None)
+
+    monkeypatch.setattr(safe_fetch, "_connect", connect)
+
+    result = ingest_hour(
+        config_path=config,
+        hour=HOUR,
+        warehouse=tmp_path / "warehouse",
+        readings=tmp_path / "readings",
+        now=datetime(2026, 8, 11, 12, tzinfo=UTC),
+        kill_switch=_Live(),
+    )
+
+    assert result["objects_downloaded"] == 1
+    assert len(paths) == 2
+    assert paths[0].startswith("/?") and "list-type=2" in paths[0]
+    assert urllib.parse.unquote(paths[1].lstrip("/")) == router.key
+    stored = next((tmp_path / "warehouse").rglob("*.jsonl.gz"))
+    assert stored.read_bytes() == body
 
 
 def _config_document(

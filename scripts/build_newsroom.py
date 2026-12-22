@@ -18,11 +18,13 @@ import copy
 import email.utils
 import hashlib
 import html
+import io
 import ipaddress
 import json
 import os
 import re
 import stat
+import subprocess
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
@@ -48,6 +50,7 @@ from core import publication_feed
 from core import newswire as newswire_model
 from core import telegram_watch as telegram_watch_model
 from core.live_paths import (
+    PUBLICATION_SNAPSHOT_ROOT_ENV,
     load_archive_refresh_status,
     resolve_newswire_path,
     resolve_readings_dir,
@@ -4031,6 +4034,94 @@ def inject_reading_analysis(html: str, analysis: Mapping[str, Any]) -> str:
     return cleaned.rstrip() + "\n" + fragment
 
 
+# Before this renderer runs, the publisher copies the host's copy of every
+# tracked top-level readings/ file over its checkout (copy_host_public_file in
+# ops/railway/palimpsest-railway-publish). For a reviewed reading page that copy
+# is not the selected source, so a change a new source makes to the page would
+# never ship. Inside a publication snapshot those pages are therefore read from
+# the checkout's committed HEAD, the selected source, and the working-tree copy
+# is ignored. The generative-firewall dashboard is the one exception: the host
+# measurement refresh renders it from current data (its output contract in
+# ops/measurement/palimpsest-measurement-refresh), so its copy stays the base.
+_HOST_RENDERED_READING_HTML = frozenset({"generative-firewall"})
+_GIT_EXECUTABLE = "/usr/bin/git"
+_GIT_ENVIRONMENT = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_NO_REPLACE_OBJECTS": "1",
+    "GIT_OPTIONAL_LOCKS": "0",
+    "GIT_TERMINAL_PROMPT": "0",
+    "LC_ALL": "C",
+    "PATH": "/usr/bin:/bin",
+}
+_GIT_TIMEOUT_SECONDS = 60
+
+
+def _publication_snapshot_active() -> bool:
+    return os.environ.get(PUBLICATION_SNAPSHOT_ROOT_ENV, "") != ""
+
+
+def _selected_source_git(root: Path, *arguments: str) -> bytes:
+    try:
+        completed = subprocess.run(
+            [_GIT_EXECUTABLE, "--no-replace-objects", "-C", str(root), *arguments],
+            capture_output=True,
+            check=False,
+            env=_GIT_ENVIRONMENT,
+            stdin=subprocess.DEVNULL,
+            timeout=_GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise newsroom.NewsroomError(
+            f"cannot read the selected source with git {arguments[0]}: {exc}"
+        ) from exc
+    if completed.returncode != 0:
+        detail = completed.stderr.decode("utf-8", "replace").strip()
+        raise newsroom.NewsroomError(
+            f"git {arguments[0]} failed on the selected source: {detail}"
+        )
+    return completed.stdout
+
+
+def _selected_source_reading_pages(archive_root: Path) -> dict[Path, str]:
+    """Return every reviewed reading page as committed at the checkout's HEAD.
+
+    A page HEAD does not hold is left out, so no working-tree copy can stand in
+    for it.
+    """
+
+    root = archive_root.resolve()
+    toplevel = _selected_source_git(root, "rev-parse", "--show-toplevel")
+    if Path(toplevel.decode("utf-8").strip()).resolve() != root:
+        raise newsroom.NewsroomError(
+            "the publication snapshot root is not the top of its Git checkout"
+        )
+    wanted = {
+        relative.as_posix(): relative
+        for signal_id, relative in instrument_analysis_model.READING_HTML.items()
+        if signal_id not in _HOST_RENDERED_READING_HTML
+    }
+    listing = _selected_source_git(
+        root, "ls-tree", "-z", "HEAD", "--", *sorted(wanted)
+    )
+    pages: dict[Path, str] = {}
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        metadata, _, name = entry.partition(b"\t")
+        mode, kind, object_id = metadata.decode("ascii").split(" ")
+        relative = wanted.get(name.decode("utf-8", "replace"))
+        if relative is None or relative in pages or (mode, kind) != ("100644", "blob"):
+            raise newsroom.NewsroomError(
+                f"the selected source does not hold {name!r} as a regular reading page"
+            )
+        raw = _selected_source_git(root, "cat-file", "blob", object_id)
+        # Decode exactly as Path.read_text does, so an unchanged page renders
+        # the same bytes on either path.
+        pages[relative] = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8").read()
+    return pages
+
+
 def render_story(
     story: Mapping[str, Any],
     *,
@@ -7238,6 +7329,11 @@ def build_outputs(
                     archive_root=archive_root,
                 ),
             )
+    selected_reading_pages = (
+        _selected_source_reading_pages(archive_root)
+        if _publication_snapshot_active()
+        else None
+    )
     for story in feed["stories"]:
         analysis = instrument_analyses[story["signal_id"]]
         base = Path("news") / story["slug"]
@@ -7257,11 +7353,18 @@ def build_outputs(
         )
         html_rel = instrument_analysis_model.READING_HTML.get(story["signal_id"])
         if html_rel is not None:
-            source = archive_root / html_rel
-            if source.is_file():
-                outputs[html_rel] = inject_reading_analysis(
-                    source.read_text(encoding="utf-8"), analysis
-                ).encode("utf-8")
+            if (
+                selected_reading_pages is not None
+                and story["signal_id"] not in _HOST_RENDERED_READING_HTML
+            ):
+                page = selected_reading_pages.get(html_rel)
+            else:
+                source = archive_root / html_rel
+                page = source.read_text(encoding="utf-8") if source.is_file() else None
+            if page is not None:
+                outputs[html_rel] = inject_reading_analysis(page, analysis).encode(
+                    "utf-8"
+                )
         if wire is not None:
             revision = _revision_id(story, "storyv")
             outputs[base / "revisions" / f"{revision}.json"] = _pretty_json(story)

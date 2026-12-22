@@ -20,6 +20,8 @@ Standard-library only. See SECURITY-HARDENING.md for the threat model itself.
 import pathlib
 import re
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Same first-party surface as tests/test_no_dangerous_sinks.py — every directory holding code
@@ -64,7 +66,16 @@ _EGRESS = re.compile(
     r"\burllib\.request\.build_opener\s*\(|"
     # Raw sockets below the HTTP layer (bleedthrough's UDP prober). create_connection above
     # only covers the TCP convenience wrapper.
-    r"\bsocket\.socket\s*\("
+    r"\bsocket\.socket\s*\(|"
+    # A bare `urlopen` name is egress wherever it appears in code: imported with
+    # `from urllib.request import urlopen` and then bound (`opener or urlopen`) it was
+    # invisible to the call-shaped patterns above. Attribute access (`x.urlopen`) is the
+    # first pattern's job.
+    r"(?<![\w.])urlopen\b|"
+    # http.client connections opened directly, below urllib.
+    r"\bhttp\.client\.HTTPS?Connection\s*\(|"
+    r"\burllib\.request\.OpenerDirector\s*\(|"
+    r"\basyncio\.open_connection\s*\("
 )
 
 # THE INVENTORY OF UN-HARDENED EGRESS. Key = repo-relative path, value = the honest one-line
@@ -87,11 +98,6 @@ _ALLOWED = {
     "only. The adapter ignores ambient proxies, refuses redirects, caps strict-JSON requests, "
     "success bodies and error bodies, and abstains on malformed/oversized/5xx responses; "
     "safe_fetch correctly refuses loopback, so this boundary stays separate.",
-    "collectors/ooni_bulk.py": "Unsigned GET-only access to the fixed public ooni-data-eu-fra S3 hostname. It lists "
-    "only exact allowlisted hourly country/test prefixes and streams only .jsonl.gz "
-    "objects through response/object/run, decompression, quota, and free-space caps; "
-    "redirects are disabled. The buffered safe_fetch API cannot provide the required "
-    "atomic streaming-to-disk contract for multi-gigabyte objects.",
     "collectors/cdn_edge.py": "Raw pinned-IP TLS dial BY DESIGN — the `curl --resolve` technique that lets the probe "
     "choose which CDN POP answers. safe_fetch pins the IP *it* resolved and cannot be "
     "handed one, so this path is structurally outside it; the adapter requires a canonical "
@@ -145,6 +151,42 @@ _ALLOWED = {
     "socket, the peer is a root-owned fixed-operation broker, and the analysis service's "
     "RestrictAddressFamilies policy permits AF_UNIX only.",
 }
+
+
+@pytest.mark.parametrize("line", [
+    "response = urllib.request.urlopen(request, timeout=5)",
+    "opener = urllib.request.urlopen",
+    "with urlopen(request) as response:",
+    "from urllib.request import Request, urlopen",
+    "open_request = opener or urlopen",
+    "requests.get(url, timeout=5)",
+    "session = requests.Session()",
+    "client = httpx.AsyncClient(timeout=5)",
+    "async with aiohttp.ClientSession() as session:",
+    "sock = socket.create_connection((host, 443))",
+    "sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)",
+    "opener = urllib.request.build_opener(handler)",
+    "conn = http.client.HTTPSConnection(host, 443, timeout=5)",
+    "conn = http.client.HTTPConnection(host, 80)",
+    "director = urllib.request.OpenerDirector()",
+    "reader, writer = await asyncio.open_connection(host, 443)",
+])
+def test_egress_pattern_matches_every_client_family(line):
+    """One sample per family the inventory relies on, so narrowing the pattern to fix a
+    false positive cannot silently drop a whole family of clients."""
+    assert _EGRESS.search(line), line
+
+
+@pytest.mark.parametrize("line", [
+    "response = safe_fetch_response(url, timeout=5)",
+    "body = safe_fetch_bytes(url)",
+    "with safe_stream_response(url, max_bytes=1024) as stream:",
+    "request = urllib.request.Request(url, headers=headers)",
+    "transport = httpx.MockTransport(handler)",
+    "self._urlopen_calls = 0",
+])
+def test_egress_pattern_leaves_hardened_and_inert_code_alone(line):
+    assert not _EGRESS.search(line), line
 
 
 def test_every_custom_tls_context_requires_tls_1_2_or_newer():

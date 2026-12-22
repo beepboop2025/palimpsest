@@ -11,21 +11,17 @@ This is the one-command demo of the wider Palimpsest OSINT platform. It runs on
 the Python standard library alone — no pip install, no API key, no database, no
 account — so a reviewer can see a real result in ten seconds.
 
-Two modes, one pipeline (collect -> score -> rank -> report):
+One pipeline (collect -> score -> rank -> report), on live public data only:
 
-  live   (default)  Pull the live China Digital Times (CDT) RSS feed, extract the
-                    editorial topic tags CDT attaches to each flagged article, and
-                    rank them by ATTENTION (time-decayed volume) x NOVELTY (burst
-                    vs the trailing baseline). Works today from any egress, no key.
-
-  sample            A reproducible, seeded snapshot-diff demo of *deletion
-                    detection* — compare a feed at T0 vs T1, find what vanished,
-                    classify censor-vs-user. This is the "velocity leg" a live
-                    in-country collector would feed; shown here on synthetic data
-                    so it runs fully offline and deterministically.
+  Pull the live China Digital Times (CDT) RSS feed, extract the editorial topic
+  tags CDT attaches to each flagged article, and rank them by ATTENTION
+  (time-decayed volume) x NOVELTY (burst vs the trailing baseline). Works today
+  from any egress, no key. When no feed can be reached the demo says so, ranks
+  nothing and writes no report: it never substitutes made-up data for a live
+  reading. The velocity leg (deletion detection) needs direct observation and
+  runs only in censorwatch/; this demo does not imitate it.
 
     python3 palimpsest_demo.py                 # live CDT pull
-    python3 palimpsest_demo.py --source sample # synthetic deletion-detection demo
     python3 palimpsest_demo.py --no-open       # don't open a browser
 
 The full platform (multi-source OSINT collection, the persisted DDTI index, the
@@ -38,12 +34,11 @@ import argparse
 import html
 import json
 import os
-import random
 import sys
 import webbrowser
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -302,96 +297,11 @@ def save_history(history, ranked):
         json.dump(history, f, ensure_ascii=False, indent=1)
 
 
-# --- snapshot-diff deletion detection (the "velocity leg", synthetic) --------
-
-ERROR_SIGNALS = {
-    "410_content_removed": "platform removed content for 'rule violation'",
-    "404_silent": "post 404s but author account still live",
-    "account_suspended": "entire author account suspended",
-    "self_deleted": "author-initiated deletion flag",
-    "set_private": "post visibility set to private",
-}
-WATCHLIST = {"wage protest", "withdrawal freeze", "local corruption", "bridge safety",
-             "exam leak", "data suppression", "land seizure", "factory layoffs"}
-
-
-@dataclass
-class Post:
-    pid: str; author: str; topic: str; region: str; text: str
-    reposts: int; deletion_latency_min: int; error_signal: str; account_active: bool
-    present_t1: bool = True
-    censor_score: float = 0.0
-    verdict: str = field(default="")
-
-
-def classify_deletion(p):
-    """Censorship probability in [0,1]; conservative — needs corroborating signals."""
-    s = 0.0
-    s += {"410_content_removed": 0.55, "404_silent": 0.30, "account_suspended": 0.25,
-          "self_deleted": -0.25, "set_private": -0.25}.get(p.error_signal, 0.0)
-    if p.topic in WATCHLIST:
-        s += 0.25
-    if p.reposts >= 1000 and p.deletion_latency_min <= 90:
-        s += 0.20
-    elif p.reposts >= 200 and p.deletion_latency_min <= 240:
-        s += 0.10
-    if p.account_active and p.error_signal != "self_deleted":
-        s += 0.10
-    s = max(0.0, min(1.0, s))
-    p.censor_score = round(s, 2)
-    p.verdict = "censorship" if s >= 0.60 else "ambiguous" if s >= 0.35 else "user deletion"
-    return p
-
-
-def sample_snapshots():
-    random.seed(42)
-    seeded = [
-        ("Dongguan", "wage protest", "3000+ workers at the electronics plant downed tools over unpaid wages.", 4200, 35, "410_content_removed", True),
-        ("Henan", "withdrawal freeze", "Cannot withdraw from the village bank again. Where is our money?", 5100, 48, "404_silent", True),
-        ("Shijiazhuang", "local corruption", "Photos of the deputy mayor's third apartment. #local corruption", 2600, 70, "410_content_removed", True),
-        ("Sichuan", "bridge safety", "The new bypass bridge already has cracks. Who signed off?", 1800, 110, "404_silent", True),
-        ("Guangdong", "exam leak", "Gaokao answers circulated before the exam started.", 3300, 55, "410_content_removed", True),
-        ("Beijing", "data suppression", "Youth unemployment figure was up before the page was edited.", 2900, 40, "404_silent", True),
-        ("Yunnan", "land seizure", "They bulldozed the orchard at dawn with no notice.", 1500, 95, "410_content_removed", True),
-        ("Jiangsu", "factory layoffs", "Whole night shift laid off by text. No severance.", 980, 180, "404_silent", True),
-        ("Hubei", "wage protest", "Construction crew blocking the site office over back pay.", 740, 150, "account_suspended", False),
-        ("Shanghai", "local corruption", "Tender docs show one shell company won four contracts.", 1200, 130, "410_content_removed", True),
-    ]
-    posts = [Post(f"S{i:03d}", f"user_{1000+i}", t, r, x, rp, lat, sig, act, present_t1=False)
-             for i, (r, t, x, rp, lat, sig, act) in enumerate(seeded)]
-    benign = [("celebrity split", "Heartbroken about the breakup honestly"),
-              ("football", "What a comeback in the second half"),
-              ("cooking", "My mapo tofu finally tastes right"),
-              ("weather", "Typhoon warning upgraded, stay safe")]
-    regions = ["Beijing", "Shanghai", "Guangdong", "Sichuan", "Henan", "Hubei", "Jiangsu"]
-    for i in range(600):
-        sens = random.random() < 0.18
-        if sens:
-            topic = random.choice(list(WATCHLIST)); text = f"Report about {topic} in our area. #{topic}"; rp = random.randint(50, 6000)
-        else:
-            topic, text = random.choice(benign); rp = random.randint(0, 1500)
-        p_del = 0.04 + (0.22 if sens else 0) + (0.10 if rp > 2000 else 0)
-        deleted = random.random() < p_del
-        if deleted and sens:
-            sig = random.choice(["410_content_removed", "404_silent", "account_suspended"]); lat = random.randint(20, 300); act = random.random() < 0.7
-        elif deleted:
-            sig = random.choice(["self_deleted", "set_private", "404_silent"]); lat = random.randint(60, 1440); act = True
-        else:
-            sig, lat, act = "", 0, True
-        posts.append(Post(f"F{i:04d}", f"user_{20000+i}", topic, random.choice(regions),
-                          text, rp, lat, sig, act, present_t1=not deleted))
-    deleted = [p for p in posts if not p.present_t1]
-    for p in deleted:
-        classify_deletion(p)
-    return len(posts), deleted
-
-
 # --- reporting ---------------------------------------------------------------
 
 DOMAIN_COLOR = {"LEADERSHIP": "#ff5470", "INFORMATION": "#4dd0e1", "ECONOMY": "#ffb454",
                 "UNREST": "#ff7a8a", "RIGHTS": "#b98cff", "FOREIGN": "#5ad1a0",
                 "SOCIETY": "#9aa7b4", "OTHER": "#6b7785"}
-VERDICT_COLOR = {"censorship": "#ff5470", "ambiguous": "#ffb454", "user deletion": "#5c6b7a"}
 
 _CSS = """
 :root{--bg:#0b0b0d;--panel:#131319;--line:#23232c;--txt:#e9e4d8;--mut:#8a8472;
@@ -411,14 +321,6 @@ padding:7px 11px;font-size:11px;letter-spacing:1px;color:var(--mut);text-transfo
 .dot{width:7px;height:7px;border-radius:50%}
 .dot.g{background:var(--green);box-shadow:0 0 7px var(--green)}.dot.r{background:var(--red);box-shadow:0 0 7px var(--red)}
 .dot.t{background:var(--accent);box-shadow:0 0 7px var(--accent)}
-/* old header (sample mode) kept */
-header h1.legacy{font-size:19px;letter-spacing:1px}header .tag{color:var(--mut);font-size:12px}
-header .live{margin-left:auto;font-size:12px}.ok{color:var(--green)}.blk{color:var(--red)}
-/* ---- KPIs (sample mode) ---- */
-.kpis{display:flex;gap:14px;padding:20px 34px;flex-wrap:wrap}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 18px;min-width:140px;flex:1}
-.kpi .n{font-size:28px;font-weight:600}.kpi .l{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.6px}
-.kpi.alert .n{color:var(--red)}
 /* ---- tabs (CSS-only) ---- */
 .tabwrap input{position:absolute;opacity:0;pointer-events:none}
 .tabnav{display:flex;flex-wrap:wrap;row-gap:8px;gap:0;padding:18px clamp(14px,4vw,34px) 0;align-items:center}
@@ -620,38 +522,6 @@ def render_live(ranked, n_articles, n_feeds, out, econ=None):
         f.write(_page("Palimpsest · CN", head, body, foot))
 
 
-def render_sample(monitored, deleted, out):
-    censor = [d for d in deleted if d.verdict != "user deletion"]
-    n_c = sum(1 for d in deleted if d.verdict == "censorship")
-    n_a = sum(1 for d in deleted if d.verdict == "ambiguous")
-    head = ("<header><div class=brand>"
-            "<h1>PALIMPSEST<span class=p>·</span>Δ</h1>"
-            "<span class=sub>Deletion detection — the velocity leg</span>"
-            "</div><div class=chips>"
-            + _chip("SNAPSHOT Δ", "t") + _chip("SYNTHETIC DATA", "r")
-            + "</div></header>")
-    kpis = (f"<div class=kpis>"
-            f"<div class=kpi><div class=n>{monitored:,}</div><div class=l>posts monitored</div></div>"
-            f"<div class=kpi><div class=n>{len(deleted)}</div><div class=l>deletions detected</div></div>"
-            f"<div class=kpi alert><div class=n>{n_c}</div><div class=l>censorship-attributed</div></div>"
-            f"<div class=kpi><div class=n>{n_a}</div><div class=l>ambiguous</div></div>"
-            f"<div class=kpi><div class=n>{len(deleted)}</div><div class=l>archived before loss</div></div></div>")
-    rows = ""
-    for p in sorted(censor, key=lambda x: x.censor_score, reverse=True)[:14]:
-        c = VERDICT_COLOR[p.verdict]
-        rows += (f"<tr><td>{html.escape(p.region)} · <span style='color:var(--accent)'>{html.escape(p.topic)}</span>"
-                 f"<span class=snippet>{html.escape(p.text[:90])}</span></td>"
-                 f"<td style='text-align:right'>{p.reposts:,}</td><td>{p.deletion_latency_min}m</td>"
-                 f"<td style='color:var(--mut);font-size:11px'>{html.escape(ERROR_SIGNALS.get(p.error_signal, p.error_signal))}</td>"
-                 f"<td><span class=pill style='background:{c}22;color:{c};border:1px solid {c}55'>{p.verdict} · {p.censor_score:.2f}</span></td></tr>")
-    table = (f"<div class=panel><h2>Recovered deletions — ranked by censorship score</h2><table>"
-             f"<tr><td style='color:var(--mut)'>region · topic / recovered text</td><td style='color:var(--mut);text-align:right'>reposts</td>"
-             f"<td style='color:var(--mut)'>scrub</td><td style='color:var(--mut)'>signal</td><td style='color:var(--mut)'>verdict</td></tr>{rows}</table></div>")
-    foot = "Proof-of-concept · seeded synthetic data (seed 42) · no live data collected. Demonstrates the snapshot-diff capability a live collector would feed."
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(_page("Palimpsest · sample", head, kpis + "<div class=grid>" + table + "<div></div></div>", foot))
-
-
 # --- entrypoint --------------------------------------------------------------
 
 def run_live(open_browser, proxy=None):
@@ -666,8 +536,12 @@ def run_live(open_browser, proxy=None):
             print(f"  ✓ {len(got):>3} items  {url}")
     articles = parse_articles(items)
     if not articles:
-        print("\nNo articles reachable (egress blocked?). Falling back to --source sample.")
-        return run_sample(open_browser)
+        # Nothing reachable means nothing to rank. No made-up data stands in for a
+        # live reading, and no report is written that could be mistaken for one.
+        print("\nNo China Digital Times feed was reachable (egress blocked?). Nothing was "
+              "ranked and no report was written: this demo never substitutes made-up "
+              "data for a live reading.")
+        return 2
 
     history = load_history()
     ranked = score_terms(articles, history)
@@ -692,34 +566,17 @@ def run_live(open_browser, proxy=None):
         except Exception: pass
 
 
-def run_sample(open_browser):
-    print("Palimpsest — deletion-detection demo (synthetic)")
-    print("-" * 52)
-    monitored, deleted = sample_snapshots()
-    n_c = sum(1 for d in deleted if d.verdict == "censorship")
-    print(f"monitored {monitored:,} · deletions {len(deleted)} · censorship-attributed {n_c}")
-    out = os.path.join(HERE, "report.html")
-    render_sample(monitored, deleted, out)
-    print(f"dashboard -> {out}")
-    if open_browser:
-        try: webbrowser.open("file://" + out)
-        except Exception: pass
-
-
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Palimpsest — censorship-attention monitor (zero-dependency demo)")
-    ap.add_argument("--source", choices=["live", "sample"], default="live",
-                    help="live = pull CDT RSS (default); sample = synthetic deletion demo")
+    ap.add_argument("--source", choices=["live"], default="live",
+                    help="live = pull CDT RSS (the only source; there is no synthetic mode)")
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     ap.add_argument("--proxy", default=os.environ.get("PALIMPSEST_PROXY"),
                     help="route egress through this proxy (or set PALIMPSEST_PROXY) — "
                          "the optional in-country egress seam")
-    args = ap.parse_args()
-    if args.source == "sample":
-        run_sample(open_browser=not args.no_open)
-    else:
-        run_live(open_browser=not args.no_open, proxy=args.proxy)
+    args = ap.parse_args(argv)
+    return run_live(open_browser=not args.no_open, proxy=args.proxy) or 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
