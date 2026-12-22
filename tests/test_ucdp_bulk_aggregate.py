@@ -972,16 +972,17 @@ def test_renewal_comparison_is_read_only_and_detects_new_rights(tmp_path, monkey
     assert lock_path.read_bytes() == lock_raw
 
 
-def _downloads_page(*, terms="CC BY 4.0", candidate="v26_0_7", actor="version 26.1", extra="") -> bytes:
-    def entry(anchor: str, text: str) -> str:
-        return (f'<div class="dataset-entry"><div class="dataset-heading" id="{anchor}"><h3>{text}</h3></div>'
-                "<p>Please cite</p></div>")
+def _entry(anchor: str, text: str) -> str:
+    return (f'<div class="dataset-entry">\n<div class="dataset-heading" id="{anchor}"><h3>{text}</h3></div>\n'
+            f'<!-- <div> --><p title="</div>">Please cite</p>\n</div>')
 
+
+def _downloads_page(*, terms="CC BY 4.0", candidate="v26_0_7", actor="version 26.1", extra="", after="") -> bytes:
     return (
-        f"<p>All datasets are licensed under {terms}.</p>{extra}"
-        "<section>" + entry("ged_global", "GED") + entry("candidate", candidate) + "</section><h2>Yearly</h2>"
-        "<section>" + entry("armedconflict", "Armed Conflict") + "</section>"
-        "<section>" + entry("actor", actor) + entry("orgviocy", "Organized violence") + "</section><footer>UCDP</footer>"
+        f"<style>.dataset-entry {{}}</style>\n<p>All datasets are licensed under {terms}.</p>{extra}\n"
+        "<section>" + _entry("ged_global", "GED") + "\n" + _entry("candidate", candidate) + f"{after}</section><h2>Yearly</h2>"
+        "<section>" + _entry("armedconflict", "Armed Conflict") + "</section>"
+        "<section>" + _entry("actor", actor) + _entry("orgviocy", "Organized violence") + "</section><footer>UCDP</footer>"
     ).encode()
 
 
@@ -996,7 +997,12 @@ def test_a_changed_rights_page_passes_only_when_an_unused_dataset_entry_changed(
         "approved_page_sha256": sha256_bytes(approved),
         "approved_in_commit": commit,
         "reviewed_entries_identical": ["armedconflict", "actor", "orgviocy"],
-        "changed_unused_entries": ["candidate"],
+        "changed_unused_entries": {
+            "candidate": {
+                "approved_sha256": sha256_bytes(_entry("candidate", "v26_0_7").encode()),
+                "current_sha256": sha256_bytes(_entry("candidate", "v26_0_11").encode()),
+            }
+        },
         "rest_of_page_identical": True,
     }
     for changed in (
@@ -1005,11 +1011,21 @@ def test_a_changed_rights_page_passes_only_when_an_unused_dataset_entry_changed(
         _downloads_page(extra="<p>Commercial use needs permission.</p>"),
         _downloads_page().replace(b"<footer>UCDP</footer>", b"<footer>UCDP, terms apply</footer>"),
         _downloads_page().replace(b"</section><h2>Yearly</h2>", b"</section><p>New terms</p><h2>Yearly</h2>"),
+        # Text beside an unused entry is not part of it, wherever the section puts it.
+        _downloads_page(after="<p>All datasets: no commercial use.</p>"),
+        _downloads_page(candidate="v26_0_11", after="<div>All datasets: no commercial use.</div>"),
+        _downloads_page().replace(b"</div>\n<div class", b"</div>\nNo commercial use.<div class", 1),
+        _downloads_page().replace(b"<section><div", b"<section>No commercial use.<div", 1),
+        # Markup that hides where an entry ends is refused, not guessed.
+        _downloads_page().replace(b"Please cite</p>\n</div></section><h2>", b"Please cite</p>\n</section><h2>"),
+        _downloads_page().replace(b"Please cite</p>\n</div>\n", b"Please cite</p>\n\n"),
+        _downloads_page(candidate='x</h3><div class="dataset-entry"></div><h3>'),
+        _downloads_page(after='<span class="note dataset-entry">Terms</span>'),
         _downloads_page().replace(b'id="orgviocy"', b'id="orgvioc"'),
         _downloads_page().replace(b'id="orgviocy"', b'id="actor"'),
         _downloads_page().replace(b'<div class="dataset-heading" id="candidate">', b"<div>"),
     ):
-        with pytest.raises(UCDPBulkError, match="new source assessment|three reviewed datasets|unique anchor"):
+        with pytest.raises(UCDPBulkError, match="new source assessment|three reviewed datasets|unique anchor|never closed|reviewed form"):
             renewal._page_change(changed, approved, commit)
     # A page nobody approved cannot stand in for the approved one.
     with pytest.raises(UCDPBulkError, match="not the one approved"):

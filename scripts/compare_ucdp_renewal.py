@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 from datetime import timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 
 from collectors import ucdp_bulk as bulk
@@ -36,32 +37,77 @@ from scripts.ucdp_bulk_pull import (
 LOCK_PATH = "config/ucdp_acquisition_lock.json"
 # The Download Center's own anchors for the three datasets the aggregate reads.
 REVIEWED_ENTRIES = ("armedconflict", "actor", "orgviocy")
-_ENTRY_START = '<div class="dataset-entry">'
-_ENTRY_ID = re.compile(r'<div class="dataset-heading" id="([a-z0-9_]+)">')
+
+
+class _DatasetEntries(HTMLParser):
+    """Exact source positions of each dataset entry's own element on the page."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.text = text
+        self.lines = [0, *(match.end() for match in re.finditer("\n", text))]
+        self.depth = 0
+        self.opened: tuple[int, int, list[str | None]] | None = None
+        self.entries: list[tuple[int, int, str]] = []
+        self.feed(text)
+        self.close()
+        if self.opened:
+            raise bulk.UCDPBulkError("a rights page entry is never closed")
+
+    def _position(self) -> int:
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        classes = (attributes.get("class") or "").split()
+        self.depth += tag == "div"
+        if "dataset-entry" in classes:
+            if tag != "div" or self.opened:
+                raise bulk.UCDPBulkError("rights page entries are not in the reviewed form")
+            self.opened = (self._position(), self.depth, [])
+        elif self.opened and tag == "section":
+            raise bulk.UCDPBulkError("a rights page entry is never closed")
+        elif self.opened and "dataset-heading" in classes:
+            self.opened[2].append(attributes.get("id"))
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.opened and tag == "section":
+            raise bulk.UCDPBulkError("a rights page entry is never closed")
+        if tag != "div":
+            return
+        if self.opened and self.depth == self.opened[1]:
+            start, _, anchors = self.opened
+            if len(anchors) != 1 or not anchors[0]:
+                raise bulk.UCDPBulkError("rights page entries have no single, unique anchor")
+            self.entries.append((start, self.text.index(">", self._position()) + 1, anchors[0]))
+            self.opened = None
+        self.depth -= 1
 
 
 def _split_page(page: bytes) -> tuple[str, dict[str, str]]:
-    """The page with each unused dataset's entry cut to a marker, and those entries by anchor."""
+    """The page with each unused dataset's entry cut out, and those entries by anchor.
+
+    Only an unused entry's own element is cut. Every other byte stays in the
+    compared text, including anything that follows an entry in its section.
+    """
     try:
         text = page.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise bulk.UCDPBulkError("rights page is not UTF-8") from exc
-    head, *blocks = text.split(_ENTRY_START)
-    kept, unused, seen = [head], {}, []
-    for block in blocks:
-        entry, closing, rest = block.partition("</section>")
-        found = _ENTRY_ID.findall(entry)
-        if len(found) != 1 or found[0] in seen:
-            raise bulk.UCDPBulkError("rights page entries have no single, unique anchor")
-        seen.append(found[0])
-        if found[0] in REVIEWED_ENTRIES:
-            kept.append(_ENTRY_START + block)
-        else:
-            unused[found[0]] = entry
-            kept.append(f"<!-- unused dataset {found[0]} -->" + closing + rest)
-    if [anchor for anchor in seen if anchor in REVIEWED_ENTRIES] != list(REVIEWED_ENTRIES):
+    entries = _DatasetEntries(text).entries
+    anchors = [anchor for _, _, anchor in entries]
+    if len(set(anchors)) != len(anchors):
+        raise bulk.UCDPBulkError("rights page entries have no single, unique anchor")
+    if [anchor for anchor in anchors if anchor in REVIEWED_ENTRIES] != list(REVIEWED_ENTRIES):
         raise bulk.UCDPBulkError("rights page does not list the three reviewed datasets once each")
-    return "".join(kept), unused
+    kept, unused, position = [], {}, 0
+    for start, end, anchor in entries:
+        if anchor not in REVIEWED_ENTRIES:
+            unused[anchor] = text[start:end]
+            kept.append(text[position:start] + f"[unused dataset {anchor}]")
+            position = end
+    return "".join([*kept, text[position:]]), unused
 
 
 def _approved_page_digest(commit: str) -> str:
@@ -93,11 +139,14 @@ def _page_change(current: bytes, approved: bytes, commit: str) -> dict:
         "approved_page_sha256": sha256_bytes(approved),
         "approved_in_commit": commit,
         "reviewed_entries_identical": list(REVIEWED_ENTRIES),
-        "changed_unused_entries": sorted(
-            anchor
-            for anchor in unused_now.keys() | unused_then.keys()
+        "changed_unused_entries": {
+            anchor: {
+                name: sha256_bytes(entries[anchor].encode()) if anchor in entries else None
+                for name, entries in (("approved_sha256", unused_then), ("current_sha256", unused_now))
+            }
+            for anchor in sorted(unused_now.keys() | unused_then.keys())
             if unused_now.get(anchor) != unused_then.get(anchor)
-        ),
+        },
         "rest_of_page_identical": True,
     }
 
