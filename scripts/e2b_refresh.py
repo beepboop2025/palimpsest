@@ -12,7 +12,11 @@ Every run prints one envelope (schema ``palimpsest.e2b-run.v1``): the job, a
 SHA-256 over the exact files and command, the hosts, where it ran, both
 clocks, and a receipt for every file in and out. Outputs are written to the
 working tree only after core.e2b_sandbox has checked them; a returned ledger
-must verify, extend the local ledger, and seal exactly the host's bytes.
+must verify, extend the local ledger, and seal exactly the host's bytes. The
+local ledger is verified first on every refresh, also when nothing changed.
+
+One command starts at most two sandboxes (the collector and, with --seal, the
+ledger refresh). --dry-run prints how long each may live.
 
 Usage
 -----
@@ -21,7 +25,9 @@ Usage
     python -m scripts.e2b_refresh --job censored_planet --sandbox --seal
     python -m scripts.e2b_refresh --job readings_ledger_refresh --sandbox
 
-Exit codes: 0 done; 1 the job failed or its outputs were refused; 2 usage.
+Exit codes: 0 done, which includes a collector that abstained and changed
+nothing (stderr says so); 1 the job failed, its outputs were refused or the
+local ledger does not verify; 2 usage.
 """
 from __future__ import annotations
 
@@ -84,9 +90,10 @@ def _seal_readings_module():
     return seal_readings
 
 
-def drifted_readings(root: Path) -> dict[str, tuple[str, str]]:
+def drifted_readings(root: Path) -> tuple[dict[str, tuple[str, str]], list[str]]:
     """source -> (repository-relative path, digest) for readings whose bytes
-    differ from their newest seal, read from the host's own tree."""
+    differ from their newest seal, read from the host's own tree, and the
+    sources whose file cannot be read."""
     seal = _seal_readings_module()
     readings = root / "readings"
     newest: dict[str, str] = {}
@@ -102,14 +109,16 @@ def drifted_readings(root: Path) -> dict[str, tuple[str, str]]:
         if (readings / base).exists():
             found[source] = readings / base
     out: dict[str, tuple[str, str]] = {}
+    unreadable = []
     for source, path in sorted(found.items()):
         try:
             digest = led.payload_digest(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
+            unreadable.append(source)
             continue
         if newest.get(source) != digest:
             out[source] = (str(path.relative_to(root)), digest)
-    return out
+    return out, unreadable
 
 
 def _run(job: box.RefreshJob, root: Path, sandbox: bool, extra: tuple[str, ...], factory=None) -> box.RunOutcome:
@@ -121,16 +130,25 @@ def _run(job: box.RefreshJob, root: Path, sandbox: bool, extra: tuple[str, ...],
 def refresh_ledger(root: Path, sandbox: bool, factory=None) -> dict | None:
     """Seal changed readings in the chosen runner; accept only a checked ledger."""
     job = JOBS["readings_ledger_refresh"]
-    drift = drifted_readings(root)
+    ledger_path = root / LEDGER
+    # As in scripts.seal_readings, a broken chain fails even when there is nothing to seal.
+    ok, problems = led.verify(led.read_ledger(str(ledger_path)) if ledger_path.exists() else [])
+    if not ok:
+        raise box.SandboxError(f"{LEDGER} does not verify, so nothing was sealed: " + "; ".join(problems[:3]))
+    drift, unreadable = drifted_readings(root)
+    if unreadable:
+        print(f"cannot be read, so not sealed: {', '.join(unreadable)}", file=sys.stderr)
     if not drift:
         return None
-    ledger_path = root / LEDGER
     local = ledger_path.read_bytes() if ledger_path.exists() else b""
     outcome = _run(job, root, sandbox, tuple(path for path, _ in drift.values()), factory)
+    if outcome.log and outcome.envelope["result"]["exit_code"] != 0:
+        print(outcome.log, file=sys.stderr)
     box.check_exit(job, outcome)
     new = box.accept_ledger(root, LEDGER, outcome, local_bytes=local,
                             uploaded_digests={source: digest for source, (_, digest) in drift.items()})
     outcome.envelope["result"]["sealed_sources"] = [entry["source"] for entry in new]
+    outcome.envelope["result"]["unreadable_sources"] = unreadable
     return outcome.envelope
 
 
@@ -144,6 +162,8 @@ def run(name: str, root: Path, *, sandbox: bool, seal: bool, factory=None) -> li
         print(outcome.log, file=sys.stderr)
     written = box.accept_outputs(job, root, outcome)
     outcome.envelope["result"]["written"] = written
+    if not written:
+        print(f"{name}: no output changed; the collector abstained or found nothing new", file=sys.stderr)
     envelopes = [outcome.envelope]
     if seal:
         sealed = refresh_ledger(root, sandbox, factory)
@@ -154,7 +174,7 @@ def run(name: str, root: Path, *, sandbox: bool, seal: bool, factory=None) -> li
 
 def plan(name: str, root: Path) -> dict:
     job = JOBS[name]
-    extra = tuple(path for path, _ in drifted_readings(root).values()) if name == "readings_ledger_refresh" else ()
+    extra = tuple(path for path, _ in drifted_readings(root)[0].values()) if name == "readings_ledger_refresh" else ()
     files = box.collect_inputs(job, root, extra)
     return {
         "job": job.name,
@@ -162,6 +182,7 @@ def plan(name: str, root: Path) -> dict:
         "argv": job.argv,
         "hosts": list(job.hosts),
         "egress": job.egress,
+        "sandbox_seconds_at_most": job.timeout + box.STARTUP_ALLOWANCE,
         "code_sha256": box.code_sha256(job, files),
         "files_in": [{"path": rel, "bytes": len(data)} for rel, data in files.items()],
         "outputs": list(job.outputs),
@@ -203,7 +224,7 @@ def main(argv: list[str] | None = None, *, factory=None) -> int:
         print(f"{args.job}: {exc}", file=sys.stderr)
         return 1
     if not envelopes:
-        print("nothing to seal: every reading matches its newest seal", file=sys.stderr)
+        print("nothing to seal: every readable reading matches its newest seal", file=sys.stderr)
     for envelope in envelopes:
         text = json.dumps(envelope, indent=1, sort_keys=False)
         print(text)

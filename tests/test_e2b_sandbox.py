@@ -286,6 +286,37 @@ def test_a_local_ledger_that_moved_during_the_run_is_not_overwritten(tmp_path):
     assert [entry["source"] for entry in led.read_ledger(str(root / LEDGER))] == ["alpha", "gamma"]
 
 
+def _sealed_tree(tmp_path: Path) -> Path:
+    """The same checkout once every reading has been sealed, so nothing is left to do."""
+    root = _tree(tmp_path)
+    cli.refresh_ledger(root, False)
+    assert cli.refresh_ledger(root, False) is None
+    return root
+
+
+def test_a_broken_local_chain_fails_even_when_no_reading_changed(tmp_path):
+    root = _sealed_tree(tmp_path)
+    lines = (root / LEDGER).read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    first["payload_sha256"] = "0" * 64  # an old seal, so every newest seal still matches its reading
+    (root / LEDGER).write_text("\n".join([json.dumps(first), *lines[1:]]) + "\n", encoding="utf-8")
+    code, out, err = _main(["--job", "readings_ledger_refresh", "--root", str(root)])
+    assert (code, out) == (1, "")
+    assert "does not verify" in err and "matches its newest seal" not in err
+
+
+def test_a_reading_that_cannot_be_read_is_named_not_skipped(tmp_path):
+    root = _sealed_tree(tmp_path)
+    (root / "readings/gamma-latest.json").write_text('{"value": ', encoding="utf-8")
+    code, out, err = _main(["--job", "readings_ledger_refresh", "--root", str(root)])
+    assert (code, out) == (0, "")
+    assert "gamma" in err and "every reading matches" not in err
+    (root / "readings/alpha-latest.json").write_text(json.dumps({"value": 5}), encoding="utf-8")
+    envelope = cli.refresh_ledger(root, True, Factory())
+    assert envelope["result"]["sealed_sources"] == ["alpha"]
+    assert envelope["result"]["unreadable_sources"] == ["gamma"]
+
+
 # ---------------------------------------------------------------------------
 # Collector outputs
 # ---------------------------------------------------------------------------
@@ -330,6 +361,59 @@ def test_collector_outputs_are_received_checked_and_written(tmp_path):
     assert sandbox.killed
     assert sorted(path[len(box.WORKDIR) + 1:] for path in sandbox.written) == sorted(
         [*cli.JOBS["censored_planet"].inputs, HISTORY])
+
+
+def test_a_collector_that_abstains_is_not_reported_as_having_written(tmp_path):
+    """Both collectors exit 0 and write nothing when the source gives them nothing, for example when it is blocked."""
+    root = _collector_tree(tmp_path)
+    (root / LATEST).write_text('{"n_events": 1}', encoding="utf-8")
+    before = {rel: (root / rel).read_bytes() for rel in (LATEST, HISTORY)}
+    code, out, err = _main(["--job", "censored_planet", "--sandbox", "--root", str(root)], factory=Factory(script=_writes()))
+    assert code == 0
+    assert json.loads(out)["result"]["written"] == []
+    assert "no output changed" in err
+    assert {rel: (root / rel).read_bytes() for rel in before} == before
+
+
+def test_a_local_reading_that_moved_during_the_run_is_not_overwritten(tmp_path):
+    root = _collector_tree(tmp_path)
+    (root / LATEST).write_text('{"n_events": 1}', encoding="utf-8")
+
+    def concurrent_writer(folder: Path):
+        (root / LATEST).write_text('{"n_events": 3}', encoding="utf-8")
+        return _writes(**{LATEST: '{"n_events": 2}'})(folder)
+
+    with pytest.raises(box.SandboxError, match="changed on this machine during the run"):
+        cli.run("censored_planet", root, sandbox=True, seal=False, factory=Factory(script=concurrent_writer))
+    assert json.loads((root / LATEST).read_text()) == {"n_events": 3}
+
+
+def test_a_sandbox_that_is_gone_is_not_a_job_that_wrote_nothing(tmp_path):
+    class SandboxNotFoundException(Exception):
+        """Named like the SDK's exception for a sandbox that no longer exists."""
+
+    root = _collector_tree(tmp_path)
+    factory = Factory(script=_writes(**{LATEST: "{}"}))
+
+    def vanished(job, digest):
+        sandbox = factory(job, digest)
+        sandbox.files.read = lambda path, format="text": (_ for _ in ()).throw(SandboxNotFoundException(path))
+        return sandbox
+
+    with pytest.raises(SandboxNotFoundException):
+        cli.run("censored_planet", root, sandbox=True, seal=False, factory=vanished)
+    assert factory.made[0].killed
+
+
+def test_an_envelope_says_when_nothing_limited_the_hosts(tmp_path):
+    root = _tree(tmp_path)
+    local = cli.refresh_ledger(root, False)["limitations"]
+    assert "without a sandbox" in local
+    (root / "readings/alpha-latest.json").write_text(json.dumps({"value": 7}), encoding="utf-8")
+    boxed = cli.refresh_ledger(root, True, Factory())["limitations"]
+    assert "without a sandbox" not in boxed
+    for text in (local, boxed):
+        assert "not signed" in text and "proves" not in text
 
 
 @pytest.mark.parametrize(("files", "message"), [
@@ -421,6 +505,7 @@ def test_dry_run_lists_files_hosts_and_command_without_running(tmp_path):
     assert code == 0
     assert plan["argv"] == ["python3", "-s", "-m", "scripts.censored_planet_pull"]
     assert plan["egress"] == ["data.censoredplanet.org"]
+    assert plan["sandbox_seconds_at_most"] == cli.JOBS["censored_planet"].timeout + box.STARTUP_ALLOWANCE
     assert not (root / LATEST).exists()
 
 

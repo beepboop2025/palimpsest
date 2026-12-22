@@ -35,9 +35,12 @@ a log line, an envelope, or the sandbox.
 Accepting outputs
 -----------------
 A sandbox is isolated, not trusted. :func:`accept_outputs` writes an output
-only when the job declares it, a ``.json`` output parses as one JSON object,
-and a ``.jsonl`` output that already exists locally comes back as an
-append-only extension of the local bytes. :func:`accept_ledger` adds the
+only when the job declares it, the local copy has not moved since it was
+uploaded, a ``.json`` output parses as one JSON object, and a ``.jsonl``
+output that already exists locally comes back as an append-only extension of
+the local bytes. An output that comes back unchanged is not written and not
+reported as written: both collectors exit 0 and write nothing when their
+source gives them nothing. :func:`accept_ledger` adds the
 sealed-ledger checks: the chain verifies, it extends the local chain, and
 every new seal names a reading that was uploaded and carries that reading's
 local digest.
@@ -67,6 +70,7 @@ E2B_SDK_PIN = "e2b==2.67.1"
 WORKDIR = "/home/user/palimpsest"
 DEFAULT_TIMEOUT = 600
 MAX_TIMEOUT = 3600
+STARTUP_ALLOWANCE = 120  # a sandbox may live this many seconds longer than its job; then E2B ends it
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 CLOCK_SKEW = timedelta(minutes=10)
@@ -80,10 +84,11 @@ ARGUMENT = re.compile(r"^[A-Za-z0-9_.:=/-]{1,200}$")
 PINNED = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9,._-]+\])?==[A-Za-z0-9.+!-]+$")
 PACKAGE_HOSTS = ("pypi.org", "files.pythonhosted.org")
 LIMITATIONS = (
-    "An isolated run of first-party code, not an independent measurement. The envelope "
-    "proves which files and command ran and which bytes came back, not that upstream "
-    "data are complete or correct."
+    "A run of first-party code, not an independent measurement. The envelope records "
+    "which files and command ran and which bytes came back. It is not signed, and it does "
+    "not show that upstream data are complete or correct."
 )
+LOCAL_LIMITATION = " This run was local, without a sandbox: nothing held it to the listed hosts."
 
 
 class SandboxError(RuntimeError):
@@ -228,7 +233,7 @@ def envelope(
             "outputs": _receipts(outputs),
             "missing_outputs": [rel for rel in job.outputs if rel not in outputs],
         },
-        "limitations": LIMITATIONS,
+        "limitations": LIMITATIONS + (LOCAL_LIMITATION if executed_in == "local-subprocess" else ""),
     }
 
 
@@ -257,7 +262,7 @@ def default_factory(job: RefreshJob, digest: str):
         else {"deny_out": ["0.0.0.0/0"]}
     )
     options: dict[str, Any] = {
-        "timeout": job.timeout + 120,
+        "timeout": job.timeout + STARTUP_ALLOWANCE,
         "metadata": {"job": job.name, "code_sha256": digest[:16]},
         "network": network,
     }
@@ -284,8 +289,9 @@ def _command_result(run: Callable[[], Any]) -> tuple[int, str]:
 def _read_output(sandbox: Any, rel: str) -> bytes | None:
     try:
         data = sandbox.files.read(f"{WORKDIR}/{rel}", format="bytes")
-    except Exception as exc:  # FileNotFoundException and friends: the job wrote nothing
-        if "notfound" in type(exc).__name__.lower().replace("_", ""):
+    except Exception as exc:
+        # Only a missing file means the job wrote nothing; a missing sandbox is a failure.
+        if type(exc).__name__ in {"FileNotFoundException", "NotFoundException"}:
             return None
         raise
     data = bytes(data)
@@ -404,10 +410,11 @@ def _check_output(rel: str, data: bytes, local: bytes | None) -> None:
 
 
 def accept_outputs(job: RefreshJob, root: Path, outcome: RunOutcome) -> list[str]:
-    """Check every output, then write them. Nothing is written if any check fails."""
+    """Check every output, then write the changed ones and return their paths. Nothing is written if any check fails."""
     check_exit(job, outcome)
     checked: list[tuple[Path, bytes]] = []
     receipts = {item["path"]: item["sha256"] for item in outcome.envelope["result"]["outputs"]}
+    uploaded = {item["path"]: item["sha256"] for item in outcome.envelope["result"]["files_in"]}
     for rel, data in sorted(outcome.outputs.items()):
         if rel not in job.outputs:
             raise SandboxError(f"undeclared output: {rel}")
@@ -415,8 +422,11 @@ def accept_outputs(job: RefreshJob, root: Path, outcome: RunOutcome) -> list[str
             raise SandboxError(f"output does not match its receipt: {rel}")
         target = root / rel
         local = _read_regular(target) if target.exists() or target.is_symlink() else None
+        if (None if local is None else _sha256(local)) != uploaded.get(rel):
+            raise SandboxError(f"{rel} changed on this machine during the run; run the job again")
         _check_output(rel, data, local)
-        checked.append((target, data))
+        if data != local:
+            checked.append((target, data))
     written = []
     for target, data in checked:
         sealed_ledger.atomic_replace_bytes(target, data)
