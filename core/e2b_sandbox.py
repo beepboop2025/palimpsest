@@ -41,9 +41,9 @@ output that already exists locally comes back as an append-only extension of
 the local bytes. An output that comes back unchanged is not written and not
 reported as written: both collectors exit 0 and write nothing when their
 source gives them nothing. :func:`accept_ledger` adds the
-sealed-ledger checks: the chain verifies, it extends the local chain, every
-new seal names a reading that was uploaded and carries that reading's local
-digest, and every uploaded reading comes back sealed.
+sealed-ledger checks: the chain verifies, it extends the local chain, and it
+adds exactly one seal for each uploaded reading, with that reading's local
+digest, and nothing else.
 """
 from __future__ import annotations
 
@@ -83,6 +83,8 @@ ARGUMENT = re.compile(r"^[A-Za-z0-9_.:=/-]{1,200}$")
 # Only exact pins: a sandbox run must be reproducible from its envelope.
 PINNED = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9,._-]+\])?==[A-Za-z0-9.+!-]+$")
 PACKAGE_HOSTS = ("pypi.org", "files.pythonhosted.org")
+DIGEST = re.compile(r"[0-9a-f]{64}")
+SEAL_FIELDS = ("seq", "ts", "source", "payload_sha256", "prev_hash", "entry_hash")
 LIMITATIONS = (
     "A run of first-party code, not an independent measurement. The envelope records "
     "which files and command ran and which bytes came back. It is not signed, and it does "
@@ -471,16 +473,31 @@ def accept_ledger(
     started = datetime.fromisoformat(outcome.envelope["started_utc"]) - CLOCK_SKEW
     finished = datetime.fromisoformat(outcome.envelope["finished_utc"]) + CLOCK_SKEW
     for entry in new:
-        source = entry.get("source")
-        if uploaded_digests.get(source) != entry.get("payload_sha256"):
+        source, digest = entry["source"], entry["payload_sha256"]
+        # verify() only recomputes the hash of what an entry says, so an unknown source or a null digest passes it.
+        if not isinstance(source, str) or source not in uploaded_digests:
+            raise SandboxError(f"the ledger seals {source!r}, which was not uploaded")
+        if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+            raise SandboxError(f"seal for {source!r} has a malformed digest")
+        if digest != uploaded_digests[source]:
             raise SandboxError(f"seal for {source!r} does not match the host's copy of that reading")
-        sealed_at = datetime.fromisoformat(str(entry.get("ts")))
-        if not started <= sealed_at <= finished:
+        try:
+            on_time = started <= datetime.fromisoformat(entry["ts"]) <= finished
+        except (TypeError, ValueError):  # not a time, or a time without its zone
+            on_time = False
+        if not on_time:
             raise SandboxError(f"seal for {source!r} is timed outside the run")
-    # The host could read every reading it uploaded, so each one has to come back sealed.
-    unsealed = sorted(set(uploaded_digests) - {entry["source"] for entry in new})
-    if unsealed:
-        raise SandboxError(f"the run did not seal {', '.join(unsealed)}")
+    # The host could read every reading it uploaded, so each one has to come back sealed, once.
+    sealed = sorted(entry["source"] for entry in new)
+    if sealed != sorted(uploaded_digests):
+        unsealed = sorted(set(uploaded_digests) - set(sealed))
+        repeated = sorted({source for source in sealed if sealed.count(source) > 1})
+        raise SandboxError(f"the run did not seal {', '.join(unsealed)}" if unsealed
+                           else f"the run sealed {', '.join(repeated)} more than once")
+    # The hash covers these fields and nothing else, so any other text in a line would be published unsealed.
+    lines = (json.dumps({key: entry[key] for key in SEAL_FIELDS}, ensure_ascii=False) + "\n" for entry in new)
+    if data != local_bytes + "".join(lines).encode("utf-8"):
+        raise SandboxError("the returned ledger holds more than its seals")
     target = root / ledger_rel
     with sealed_ledger.ledger_lock(target):
         current = _read_regular(target) if target.exists() else b""

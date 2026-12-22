@@ -16,6 +16,7 @@ import sys
 import tempfile
 import types
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -285,6 +286,60 @@ def test_a_returned_ledger_that_fails_a_check_is_refused_and_nothing_is_written(
         cli.refresh_ledger(root, True, factory)
     assert (root / LEDGER).read_bytes() == before
     assert factory.made[0].killed
+
+
+def _add_entry(folder: Path, source, digest, *, ts=None, **extra):
+    """Append an entry whose hash is right for whatever it says, so the chain still verifies."""
+    ledger = folder / LEDGER
+    last = led.read_ledger(str(ledger))[-1]
+    seq, ts = last["seq"] + 1, ts or datetime.now(timezone.utc).isoformat()
+    entry = {"seq": seq, "ts": ts, "source": source, "payload_sha256": digest, "prev_hash": last["entry_hash"],
+             "entry_hash": led._entry_hash(seq, ts, source, digest, last["entry_hash"]), **extra}
+    with open(ledger, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")
+    assert led.verify(led.read_ledger(str(ledger)))[0]
+
+
+ALPHA, BETA = led.payload_digest({"value": 1}), led.payload_digest({"value": 2})
+
+
+@pytest.mark.parametrize(("added", "message"), [
+    ([("alpha", ALPHA, {}), ("beta", BETA, {}), ("gamma", None, {})], "'gamma', which was not uploaded"),
+    ([("alpha", ALPHA, {}), ("beta", BETA, {}), ("gamma", "0" * 64, {})], "'gamma', which was not uploaded"),
+    ([("alpha", ALPHA, {}), ("beta", BETA, {}), (["gamma"], None, {})], "which was not uploaded"),
+    ([("alpha", ALPHA, {}), ("beta", BETA, {}), ("beta", BETA, {})], "sealed beta more than once"),
+    ([("alpha", ALPHA, {}), ("beta", None, {})], "'beta' has a malformed digest"),
+    ([("alpha", ALPHA, {}), ("beta", BETA.upper(), {})], "'beta' has a malformed digest"),
+    ([("alpha", ALPHA, {}), ("beta", BETA, {"note": "not covered by the hash"})], "more than its seals"),
+    ([("alpha", ALPHA, {}), ("beta", BETA, {"ts": "yesterday"})], "'beta' is timed outside the run"),
+    ([("alpha", ALPHA, {}), ("beta", BETA, {"ts": "2026-12-23T00:00:00"})], "'beta' is timed outside the run"),
+])
+def test_a_ledger_that_verifies_is_still_refused_unless_it_adds_one_plain_seal_per_reading(tmp_path, added, message):
+    root = _tree(tmp_path)
+    before = (root / LEDGER).read_bytes()
+
+    def script(folder: Path):
+        for source, digest, more in added:
+            _add_entry(folder, source, digest, **more)
+        return types.SimpleNamespace(exit_code=0, stdout="", stderr="")
+
+    with pytest.raises(box.SandboxError, match=message):
+        cli.refresh_ledger(root, True, Factory(script=script))
+    assert (root / LEDGER).read_bytes() == before
+
+
+@pytest.mark.parametrize("digest", ["A" * 64, "a" * 63, "a" * 65, "g" * 64, "a" * 64 + "\n", "", None, 7])
+def test_a_malformed_digest_is_refused_whatever_the_caller_expects(tmp_path, digest):
+    root = _tree(tmp_path)
+    before = (root / LEDGER).read_bytes()
+    _add_entry(root, "alpha", digest)
+    data = (root / LEDGER).read_bytes()
+    (root / LEDGER).write_bytes(before)
+    now = datetime.now(timezone.utc).isoformat()
+    outcome = box.RunOutcome({"started_utc": now, "finished_utc": now}, {LEDGER: data})
+    with pytest.raises(box.SandboxError, match="malformed digest"):
+        box.accept_ledger(root, LEDGER, outcome, local_bytes=before, uploaded_digests={"alpha": digest})
+    assert (root / LEDGER).read_bytes() == before
 
 
 def test_a_local_ledger_that_moved_during_the_run_is_not_overwritten(tmp_path):
