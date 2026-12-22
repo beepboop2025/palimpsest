@@ -37,6 +37,11 @@ from scripts.ucdp_bulk_pull import (
 LOCK_PATH = "config/ucdp_acquisition_lock.json"
 # The Download Center's own anchors for the three datasets the aggregate reads.
 REVIEWED_ENTRIES = ("armedconflict", "actor", "orgviocy")
+# Elements whose content a browser does not read as ordinary markup. Inside an
+# entry they could hide where it ends, so an entry that holds one is refused.
+_OPAQUE = frozenset(
+    "iframe listing noembed noframes noscript plaintext script select style template textarea title xmp".split()
+)
 
 
 class _DatasetEntries(HTMLParser):
@@ -68,6 +73,8 @@ class _DatasetEntries(HTMLParser):
             self.opened = (self._position(), self.depth, [])
         elif self.opened and tag == "section":
             raise bulk.UCDPBulkError("a rights page entry is never closed")
+        elif self.opened and tag in _OPAQUE:
+            raise bulk.UCDPBulkError("rights page entries are not in the reviewed form")
         elif self.opened and "dataset-heading" in classes:
             self.opened[2].append(attributes.get("id"))
 
@@ -85,10 +92,10 @@ class _DatasetEntries(HTMLParser):
         self.depth -= 1
 
 
-def _split_page(page: bytes) -> tuple[str, dict[str, str]]:
-    """The page with each unused dataset's entry cut out, and those entries by anchor.
+def _split_page(page: bytes) -> tuple[list[str], dict[str, str]]:
+    """The page's text around the unused datasets' entries, and those entries by anchor.
 
-    Only an unused entry's own element is cut. Every other byte stays in the
+    Only an unused entry's own element is left out. Every other byte stays in the
     compared text, including anything that follows an entry in its section.
     """
     try:
@@ -105,9 +112,9 @@ def _split_page(page: bytes) -> tuple[str, dict[str, str]]:
     for start, end, anchor in entries:
         if anchor not in REVIEWED_ENTRIES:
             unused[anchor] = text[start:end]
-            kept.append(text[position:start] + f"[unused dataset {anchor}]")
+            kept.append(text[position:start])
             position = end
-    return "".join([*kept, text[position:]]), unused
+    return [*kept, text[position:]], unused
 
 
 def _approved_page_digest(commit: str) -> str:
@@ -131,7 +138,7 @@ def _page_change(current: bytes, approved: bytes, commit: str) -> dict:
         raise bulk.UCDPBulkError("the earlier page is not the one approved at that commit")
     now, unused_now = _split_page(current)
     then, unused_then = _split_page(approved)
-    if now != then:
+    if now != then or list(unused_now) != list(unused_then):
         raise bulk.UCDPBulkError(
             "rights terms, page text or a reviewed dataset entry changed and requires a new source assessment"
         )

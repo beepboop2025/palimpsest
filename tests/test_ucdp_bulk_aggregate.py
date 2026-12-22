@@ -1021,6 +1021,12 @@ def test_a_changed_rights_page_passes_only_when_an_unused_dataset_entry_changed(
         _downloads_page().replace(b"Please cite</p>\n</div>\n", b"Please cite</p>\n\n"),
         _downloads_page(candidate='x</h3><div class="dataset-entry"></div><h3>'),
         _downloads_page(after='<span class="note dataset-entry">Terms</span>'),
+        _downloads_page(candidate="v26_0_11</h3><textarea><div></textarea><h3>", after="Terms</div>"),
+        # An unused entry may change, but not appear, vanish, move or be replaced by its name.
+        _downloads_page().replace(_entry("candidate", "v26_0_7").encode(), b""),
+        _downloads_page().replace(_entry("candidate", "v26_0_7").encode(), b"[unused dataset candidate]"),
+        _downloads_page(after=_entry("newdataset", "v1")),
+        _downloads_page().replace(b'id="ged_global"', b'id="other"'),
         _downloads_page().replace(b'id="orgviocy"', b'id="orgvioc"'),
         _downloads_page().replace(b'id="orgviocy"', b'id="actor"'),
         _downloads_page().replace(b'<div class="dataset-heading" id="candidate">', b"<div>"),
