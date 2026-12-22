@@ -41,9 +41,9 @@ output that already exists locally comes back as an append-only extension of
 the local bytes. An output that comes back unchanged is not written and not
 reported as written: both collectors exit 0 and write nothing when their
 source gives them nothing. :func:`accept_ledger` adds the
-sealed-ledger checks: the chain verifies, it extends the local chain, and
-every new seal names a reading that was uploaded and carries that reading's
-local digest.
+sealed-ledger checks: the chain verifies, it extends the local chain, every
+new seal names a reading that was uploaded and carries that reading's local
+digest, and every uploaded reading comes back sealed.
 """
 from __future__ import annotations
 
@@ -477,6 +477,10 @@ def accept_ledger(
         sealed_at = datetime.fromisoformat(str(entry.get("ts")))
         if not started <= sealed_at <= finished:
             raise SandboxError(f"seal for {source!r} is timed outside the run")
+    # The host could read every reading it uploaded, so each one has to come back sealed.
+    unsealed = sorted(set(uploaded_digests) - {entry["source"] for entry in new})
+    if unsealed:
+        raise SandboxError(f"the run did not seal {', '.join(unsealed)}")
     target = root / ledger_rel
     with sealed_ledger.ledger_lock(target):
         current = _read_regular(target) if target.exists() else b""

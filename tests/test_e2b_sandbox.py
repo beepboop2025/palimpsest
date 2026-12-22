@@ -199,10 +199,12 @@ def test_the_sdk_is_asked_for_one_job_and_a_closed_network(monkeypatch):
     assert box.default_factory(job, "ab" * 32) == "sandbox"
     assert calls["network"] == {"allow_out": ["data.censoredplanet.org"], "deny_out": ["0.0.0.0/0"]}
     assert calls["metadata"] == {"job": "censored_planet", "code_sha256": "ab" * 8}
+    assert calls["timeout"] == 1020  # seconds a sandbox may live, which is what bounds its cost
     assert "e2b_secret_key_for_test" not in json.dumps(calls)
     calls.clear()
     box.default_factory(cli.JOBS["readings_ledger_refresh"], "cd" * 32)
     assert calls["network"] == {"deny_out": ["0.0.0.0/0"]}
+    assert calls["timeout"] == 420
 
 
 # ---------------------------------------------------------------------------
@@ -258,10 +260,21 @@ def _break_chain(folder: Path):
     return types.SimpleNamespace(exit_code=0, stdout="", stderr="")
 
 
+def _seal_nothing(folder: Path):
+    return types.SimpleNamespace(exit_code=0, stdout="", stderr="")
+
+
+def _seal_one_of_two(folder: Path):
+    led.append_seal(str(folder / LEDGER), "alpha", {"value": 1})
+    return types.SimpleNamespace(exit_code=2, stdout="", stderr="beta could not be read")
+
+
 @pytest.mark.parametrize(("script", "message"), [
     (_rewrite_history, "does not extend"),
     (_seal_other_bytes, "does not match the host"),
     (_break_chain, "does not verify"),
+    (_seal_nothing, "did not seal alpha, beta"),
+    (_seal_one_of_two, "did not seal beta"),
 ])
 def test_a_returned_ledger_that_fails_a_check_is_refused_and_nothing_is_written(tmp_path, monkeypatch,
                                                                                  script, message):
