@@ -42,6 +42,39 @@ Council national research infrastructure grant 2021-00162. Palimpsest filters
 and aggregates the version 26.1 source data for annual historical context.
 [UCDP Download Center](https://ucdp.uu.se/downloads/)
 
+## December 2026 renewal awaiting independent review
+
+The effective decision expired at 2026-12-21T20:00:23Z. From then on every
+publication build is refused, by design, until a reviewer decides again.
+
+The December 22 acquisition reproduced all 331 conflict-year observations, 74
+country-year observations and 1,928 distinct registry IDs. All three ZIPs and
+their decompressed members match the November review byte for byte.
+
+The Download Center page itself has changed since November. Its bytes were
+compared with the page approved in August (bound by the lock at commit
+`eb4c30b7e0bc8d2576ea9bd48db5982ddcb9600d`). Everything is identical, including
+the CC BY 4.0 sentence, the three dataset entries this aggregate reads, their
+citations and the DEMSCORE acknowledgment, except the entry of the Candidate
+Events Dataset, which gained monthly files and which Palimpsest does not use.
+The [comparison report](ucdp-renewal-comparison-20261222.json) records the
+receipt hashes, clocks, array hashes and that page comparison.
+
+With the eight files from the December 22 acquisition and the August page, both
+in private custody, a reviewer can reproduce the report offline:
+
+```bash
+python3 -B -m scripts.ucdp_bulk_pull archive-check --input-dir "$UCDP_PRIVATE_DIR"
+set -o pipefail
+python3 -B -m scripts.compare_ucdp_renewal --input-dir "$UCDP_PRIVATE_DIR" \
+  --approved-page "$UCDP_AUGUST_PAGE" \
+  --approved-in eb4c30b7e0bc8d2576ea9bd48db5982ddcb9600d |
+  diff -u docs/ucdp-renewal-comparison-20261222.json -
+```
+
+The report is evidence for a decision, not the decision. The reviewer records
+it, with the end date they choose, on the pull request, as described below.
+
 ## November 2026 renewal
 
 The November 20 acquisition reproduced all 331 conflict-year observations,

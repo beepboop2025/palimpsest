@@ -1,9 +1,17 @@
-"""Compare private UCDP reacquisition with the reviewed annual aggregates offline."""
+"""Compare private UCDP reacquisition with the reviewed annual aggregates offline.
+
+The rights page also lists datasets Palimpsest does not use, so its bytes change
+when one of those gains a file. A changed page is refused unless the caller names
+an earlier approved page: then everything on the page except the entries of unused
+datasets must still be identical, byte for byte, to that approved page.
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
+import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -25,6 +33,75 @@ from scripts.ucdp_bulk_pull import (
 )
 
 
+LOCK_PATH = "config/ucdp_acquisition_lock.json"
+# The Download Center's own anchors for the three datasets the aggregate reads.
+REVIEWED_ENTRIES = ("armedconflict", "actor", "orgviocy")
+_ENTRY_START = '<div class="dataset-entry">'
+_ENTRY_ID = re.compile(r'<div class="dataset-heading" id="([a-z0-9_]+)">')
+
+
+def _split_page(page: bytes) -> tuple[str, dict[str, str]]:
+    """The page with each unused dataset's entry cut to a marker, and those entries by anchor."""
+    try:
+        text = page.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise bulk.UCDPBulkError("rights page is not UTF-8") from exc
+    head, *blocks = text.split(_ENTRY_START)
+    kept, unused, seen = [head], {}, []
+    for block in blocks:
+        entry, closing, rest = block.partition("</section>")
+        found = _ENTRY_ID.findall(entry)
+        if len(found) != 1 or found[0] in seen:
+            raise bulk.UCDPBulkError("rights page entries have no single, unique anchor")
+        seen.append(found[0])
+        if found[0] in REVIEWED_ENTRIES:
+            kept.append(_ENTRY_START + block)
+        else:
+            unused[found[0]] = entry
+            kept.append(f"<!-- unused dataset {found[0]} -->" + closing + rest)
+    if [anchor for anchor in seen if anchor in REVIEWED_ENTRIES] != list(REVIEWED_ENTRIES):
+        raise bulk.UCDPBulkError("rights page does not list the three reviewed datasets once each")
+    return "".join(kept), unused
+
+
+def _approved_page_digest(commit: str) -> str:
+    """The rights page an approved lock bound at this commit, read from Git and never from the caller."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise bulk.UCDPBulkError("name the approving commit by its full 40 character hash")
+    found = subprocess.run(
+        ["git", "show", f"{commit}:{LOCK_PATH}"], cwd=ROOT, capture_output=True, check=False
+    )
+    if found.returncode:
+        raise bulk.UCDPBulkError("the approving commit holds no acquisition lock")
+    lock = json.loads(found.stdout)
+    if lock.get("status") != "approved" or not lock.get("rights_decision"):
+        raise bulk.UCDPBulkError("the lock at that commit was not approved")
+    return lock["rights_decision"]["rights_page_snapshot_sha256"]
+
+
+def _page_change(current: bytes, approved: bytes, commit: str) -> dict:
+    """What differs from an approved page, or a refusal when anything we rely on does."""
+    if sha256_bytes(approved) != _approved_page_digest(commit):
+        raise bulk.UCDPBulkError("the earlier page is not the one approved at that commit")
+    now, unused_now = _split_page(current)
+    then, unused_then = _split_page(approved)
+    if now != then:
+        raise bulk.UCDPBulkError(
+            "rights terms, page text or a reviewed dataset entry changed and requires a new source assessment"
+        )
+    return {
+        "approved_page_sha256": sha256_bytes(approved),
+        "approved_in_commit": commit,
+        "reviewed_entries_identical": list(REVIEWED_ENTRIES),
+        "changed_unused_entries": sorted(
+            anchor
+            for anchor in unused_now.keys() | unused_then.keys()
+            if unused_now.get(anchor) != unused_then.get(anchor)
+        ),
+        "rest_of_page_identical": True,
+    }
+
+
 def _compare_rows(current, previous, identity_fields, previous_digest):
     old_digest = sha256_bytes(canonical_json_bytes(previous))
     if previous_digest != old_digest or len(current) != len(previous):
@@ -40,7 +117,7 @@ def _compare_rows(current, previous, identity_fields, previous_digest):
     return sha256_bytes(canonical_json_bytes(fresh))
 
 
-def compare(directory: Path) -> dict:
+def compare(directory: Path, approved_page: bytes | None = None, approved_in: str | None = None) -> dict:
     registry = bulk.load_registry(DEFAULT_REGISTRY)
     lock = bulk.load_review_lock(DEFAULT_REVIEW_LOCK)
     decision = lock.rights_decision
@@ -60,14 +137,17 @@ def compare(directory: Path) -> dict:
         raise bulk.UCDPBulkError("public aggregate, registry and baseline lock differ")
 
     archives, receipts, snapshot, rights = _offline_evidence(registry, directory)
+    page_change = None
     if (sha256_bytes(snapshot), len(snapshot), rights.rights_page_url) != (
         decision.rights_page_snapshot_sha256,
         decision.rights_page_snapshot_bytes,
         decision.rights_page_url,
     ):
-        raise bulk.UCDPBulkError(
-            "rights snapshot changed and requires a new source assessment"
-        )
+        if approved_page is None or approved_in is None or rights.rights_page_url != decision.rights_page_url:
+            raise bulk.UCDPBulkError(
+                "rights snapshot changed and requires a new source assessment"
+            )
+        page_change = _page_change(snapshot, approved_page, approved_in)
     retrievals = [r.retrieved_at for r in receipts.values()]
     if max(retrievals) - min(retrievals) > timedelta(
         seconds=lock.policy.maximum_cross_input_retrieval_skew_seconds
@@ -146,6 +226,7 @@ def compare(directory: Path) -> dict:
             "snapshot_bytes": len(snapshot),
             "snapshot_sha256": rights.snapshot_sha256,
             "receipt_sha256": sha256_bytes(canonical_json_bytes(rights_metadata)),
+            **({"page_change": page_change} if page_change else {}),
         },
         "retrieved_at": {k: v.to_dict()["retrieved_at"] for k, v in receipts.items()},
         "counts": {"conflict_years": len(conflicts), "country_years": len(countries)},
@@ -166,9 +247,25 @@ def main() -> int:
         required=True,
         help="canonical private acquisition directory",
     )
+    parser.add_argument(
+        "--approved-page",
+        type=Path,
+        help="an earlier approved rights page to compare a changed page with",
+    )
+    parser.add_argument(
+        "--approved-in",
+        help="the commit whose approved lock bound that earlier page",
+    )
     args = parser.parse_args()
+    if (args.approved_page is None) != (args.approved_in is None):
+        parser.error("--approved-page and --approved-in go together")
     try:
-        report = compare(args.input_dir)
+        approved = (
+            _read_bounded(args.approved_page, maximum_bytes=MAX_DERIVED_BYTES, label="approved rights page")
+            if args.approved_page
+            else None
+        )
+        report = compare(args.input_dir, approved, args.approved_in)
     except (OSError, UCDPAggregateError, bulk.UCDPBulkError) as exc:
         print(f"UCDP comparison failed: {exc}", file=sys.stderr)
         return 2

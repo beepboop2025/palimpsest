@@ -972,6 +972,81 @@ def test_renewal_comparison_is_read_only_and_detects_new_rights(tmp_path, monkey
     assert lock_path.read_bytes() == lock_raw
 
 
+def _downloads_page(*, terms="CC BY 4.0", candidate="v26_0_7", actor="version 26.1", extra="") -> bytes:
+    def entry(anchor: str, text: str) -> str:
+        return (f'<div class="dataset-entry"><div class="dataset-heading" id="{anchor}"><h3>{text}</h3></div>'
+                "<p>Please cite</p></div>")
+
+    return (
+        f"<p>All datasets are licensed under {terms}.</p>{extra}"
+        "<section>" + entry("ged_global", "GED") + entry("candidate", candidate) + "</section><h2>Yearly</h2>"
+        "<section>" + entry("armedconflict", "Armed Conflict") + "</section>"
+        "<section>" + entry("actor", actor) + entry("orgviocy", "Organized violence") + "</section><footer>UCDP</footer>"
+    ).encode()
+
+
+def test_a_changed_rights_page_passes_only_when_an_unused_dataset_entry_changed(monkeypatch):
+    from scripts import compare_ucdp_renewal as renewal
+
+    approved = _downloads_page()
+    commit = "a" * 40
+    monkeypatch.setattr(renewal, "_approved_page_digest", lambda named: sha256_bytes(approved) if named == commit else "0" * 64)
+    change = renewal._page_change(_downloads_page(candidate="v26_0_11"), approved, commit)
+    assert change == {
+        "approved_page_sha256": sha256_bytes(approved),
+        "approved_in_commit": commit,
+        "reviewed_entries_identical": ["armedconflict", "actor", "orgviocy"],
+        "changed_unused_entries": ["candidate"],
+        "rest_of_page_identical": True,
+    }
+    for changed in (
+        _downloads_page(terms="CC BY-NC 4.0"),
+        _downloads_page(actor="version 26.2"),
+        _downloads_page(extra="<p>Commercial use needs permission.</p>"),
+        _downloads_page().replace(b"<footer>UCDP</footer>", b"<footer>UCDP, terms apply</footer>"),
+        _downloads_page().replace(b"</section><h2>Yearly</h2>", b"</section><p>New terms</p><h2>Yearly</h2>"),
+        _downloads_page().replace(b'id="orgviocy"', b'id="orgvioc"'),
+        _downloads_page().replace(b'id="orgviocy"', b'id="actor"'),
+        _downloads_page().replace(b'<div class="dataset-heading" id="candidate">', b"<div>"),
+    ):
+        with pytest.raises(UCDPBulkError, match="new source assessment|three reviewed datasets|unique anchor"):
+            renewal._page_change(changed, approved, commit)
+    # A page nobody approved cannot stand in for the approved one.
+    with pytest.raises(UCDPBulkError, match="not the one approved"):
+        renewal._page_change(_downloads_page(candidate="v26_0_11"), _downloads_page(terms="CC0"), commit)
+
+
+def test_the_earlier_page_digest_is_read_from_an_approved_lock_in_git(tmp_path, monkeypatch):
+    import subprocess
+
+    from scripts import compare_ucdp_renewal as renewal
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments],
+            cwd=tmp_path, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    lock = tmp_path / renewal.LOCK_PATH
+    lock.parent.mkdir()
+    commits = {}
+    for status in ("pending", "approved"):
+        lock.write_text(json.dumps({"status": status, "rights_decision": {"rights_page_snapshot_sha256": "b" * 64}}))
+        git("add", "-A")
+        git("commit", "-q", "-m", status)
+        commits[status] = git("rev-parse", "HEAD")
+    monkeypatch.setattr(renewal, "ROOT", tmp_path)
+    assert renewal._approved_page_digest(commits["approved"]) == "b" * 64
+    with pytest.raises(UCDPBulkError, match="was not approved"):
+        renewal._approved_page_digest(commits["pending"])
+    with pytest.raises(UCDPBulkError, match="holds no acquisition lock"):
+        renewal._approved_page_digest("c" * 40)
+    for unsafe in ("HEAD", commits["approved"][:12], "--output=x"):
+        with pytest.raises(UCDPBulkError, match="full 40 character hash"):
+            renewal._approved_page_digest(unsafe)
+
+
 def test_renewal_comparison_rejects_changed_observation_at_equal_count():
     from scripts.compare_ucdp_renewal import _compare_rows
 
