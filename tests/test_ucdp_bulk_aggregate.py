@@ -447,11 +447,11 @@ def test_registry_pins_rights_version_encodings_and_approved_release_status() ->
     review_lock = load_review_lock(REVIEW_LOCK)
     assert review_lock.status == "approved"
     assert review_lock.raw_sha256 == (
-        "9dc115f9d4b3f2fa9f4b79f6cec047746b3c5445ad21c7a7cd6ce40b2ba3e2d3"
+        "3ab024f4e48d9cef7b27a8639c01d7c4ff62e78951eed334a7e8d018b30c11c9"
     )
     assert review_lock.rights_decision is not None
     assert review_lock.rights_decision.decision_id == (
-        "70534d32c68c4ca527ddff7f961c9b2c310e4c54b14e4ee9c8ef30eec32cc7ba"
+        "e69df51eee2cee57901dfdd3d5e6dc084225d5de7c673e3b78cf3bca81a0faa5"
     )
     assert tuple(pin.input_id for pin in review_lock.inputs) == (
         "actor_registry",
@@ -465,10 +465,10 @@ def test_registry_pins_rights_version_encodings_and_approved_release_status() ->
             "e818085eb8dc15595ccc391da8c53612afd3acc58118e71e2baa2373bf22947d"
         ),
         "conflict_years_sha256": (
-            "49b935073053595fbfcf2e6bcbfeb16a4f109f7c4773794de6e4619304b2071d"
+            "84069d894aba5a926c7dd59dacc4f2c781bf846ffd59f52c51e8d43a53290399"
         ),
         "country_years_sha256": (
-            "c4014180dfd783da1bc522505ddebe27d76158b5c49eecc5c5b8edc3d178da6f"
+            "cdcb8fa27626d11170ea0997c4471ba475c02bb503f1eae8309bf83bd809c7d8"
         ),
     }
 

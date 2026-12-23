@@ -79,11 +79,11 @@ def test_checked_in_release_receipt_is_exact_closed_and_live() -> None:
     assert receipt_id == sha256_bytes(canonical_json_bytes(payload))
     assert receipt["publication_state"] == "live"
     assert receipt["artifact"] == {
-        "bundle_id": "737e4496346e6c6254081a1bfc18f2f15d27b1a1dbdc3f5f89aae5460d7a8348",
+        "bundle_id": "471045556d02a16f10ae346035e35d671cefe098c40cba519b0742d7bff4e669",
         "bytes": 260077,
         "media_type": "application/json",
         "path": ARTIFACT_PATH,
-        "sha256": "5bce20b15fa55d2834e0c678c7bdbc413b84b999620a12a54150c736a1e0b752",
+        "sha256": "56fa22387a9ba1aff6fcd2413189f0d4be27c61f4b9948cad4877b785da5b604",
         "url": "https://palimpsest.info/readings/ucdp-aggregate-latest.json",
     }
     assert receipt["coverage"] == {

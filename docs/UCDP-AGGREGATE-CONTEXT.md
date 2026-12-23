@@ -24,7 +24,7 @@ The lock is closed by
 and independently revalidated by the strict typed parser.
 
 The approved lock SHA-256 is
-`9dc115f9d4b3f2fa9f4b79f6cec047746b3c5445ad21c7a7cd6ce40b2ba3e2d3`.
+`3ab024f4e48d9cef7b27a8639c01d7c4ff62e78951eed334a7e8d018b30c11c9`.
 The reviewed Git lock is Palimpsest's explicit approval anchor. It is not a
 cryptographic signature by UCDP, proof that UCDP approved the acquisition, or a
 substitute for checking the captured rights page. The lock permits only annual
@@ -42,10 +42,13 @@ Council national research infrastructure grant 2021-00162. Palimpsest filters
 and aggregates the version 26.1 source data for annual historical context.
 [UCDP Download Center](https://ucdp.uu.se/downloads/)
 
-## December 2026 renewal awaiting independent review
+## December 2026 renewal
 
-The effective decision expired at 2026-12-21T20:00:23Z. From then on every
-publication build is refused, by design, until a reviewer decides again.
+The November decision expired at 2026-12-21T20:00:23Z, and every publication
+build was refused, by design, until the next one. The authorized publication
+reviewer approved the renewal at 2026-12-23T02:02:22Z, recorded on
+[PR #352](https://github.com/beepboop2025/palimpsest/pull/352). The renewed
+decision is valid until 2027-03-22T00:00:00Z.
 
 The December 22 acquisition reproduced all 331 conflict-year observations, 74
 country-year observations and 1,928 distinct registry IDs. All three ZIPs and
@@ -60,8 +63,9 @@ Events Dataset, which gained monthly files and which Palimpsest does not use.
 The [comparison report](ucdp-renewal-comparison-20261222.json) records the
 receipt hashes, clocks, array hashes and that page comparison.
 
-With the eight files from the December 22 acquisition and the August page, both
-in private custody, a reviewer can reproduce the report offline:
+At commit `cc49721ed2d16c342847a2507a1cdd4908a19e2c`, before the decision was
+applied, the report can be reproduced offline from the eight files of the
+December 22 acquisition and the August page, both in private custody:
 
 ```bash
 python3 -B -m scripts.ucdp_bulk_pull archive-check --input-dir "$UCDP_PRIVATE_DIR"
@@ -72,8 +76,9 @@ python3 -B -m scripts.compare_ucdp_renewal --input-dir "$UCDP_PRIVATE_DIR" \
   diff -u docs/ucdp-renewal-comparison-20261222.json -
 ```
 
-The report is evidence for a decision, not the decision. The reviewer records
-it, with the end date they choose, on the pull request, as described below.
+This renewal adds no entry to the checked-in readings ledger. The publisher
+seals the current aggregate into the collector chain on every build. An entry
+added in Git would be a new fork, which both ledger checkers must admit first.
 
 ## November 2026 renewal
 
@@ -111,21 +116,22 @@ canonical decision without its own ID. At a publication clock within the
 approved period, run the private `check` and `build` commands below. Rebuild
 and check the exact public release receipt with
 `scripts.verify_ucdp_public_release` at the current UTC clock. Review the
-resulting manifest, aggregate, receipt, existing pinned tests and readings
-ledger entry together before protected promotion. Keep the eight private
-acquisition files with the reviewer.
+resulting manifest, aggregate, receipt and existing pinned tests together
+before protected promotion. Keep the eight private acquisition files with the
+reviewer.
 
 ## Evidence boundary
 
-The 21 November 2026 review used the Download Center rights page captured on
-20 November with SHA-256 `3e0b317ba88e84b2796efa445c82e1668349086e258c2591f5d98093f8c97346`,
-byte-identical to the October capture.
-It still states CC BY 4.0 with the dataset-specific citations. All three newly
-retrieved archives and decompressed members match the previously reviewed
-bytes; all 331 conflict-year and 74 country-year observations are unchanged.
-Only acquisition identities, review clocks, and their derived bindings changed.
-The decision expires at `2026-12-21T20:00:23Z`; arrange the next source review by
-15 December. Extending an expiry without reviewing a fresh rights snapshot is
+The December 2026 review used the Download Center rights page captured on
+22 December with SHA-256 `655ede6d10e378e07676353a7b998be958a2bce07a7c97c1b7d07029b47e5584`.
+Compared with the page approved in August, only the entry of the Candidate
+Events Dataset differs, which this aggregate does not read. The page still states
+CC BY 4.0 with the dataset-specific citations. All three newly retrieved archives
+and decompressed members match the previously reviewed bytes; all 331
+conflict-year and 74 country-year observations are unchanged. Only acquisition
+identities, review clocks, and their derived bindings changed.
+The decision expires at `2027-03-22T00:00:00Z`; arrange the next source review
+at least a week earlier. Extending an expiry without reviewing a fresh rights snapshot is
 not a renewal.
 
 The private acquisition layer accepts exactly these versioned archives:
@@ -177,7 +183,7 @@ The public JSON schema is
 The checked-in version 26.1 aggregate contains 331 conflict-year records, 74
 country-year records, and referential-integrity coverage for 1,928 UCDP actor
 IDs over 1948–2025. Its exact SHA-256 is
-`5bce20b15fa55d2834e0c678c7bdbc413b84b999620a12a54150c736a1e0b752`.
+`56fa22387a9ba1aff6fcd2413189f0d4be27c61f4b9948cad4877b785da5b604`.
 It permits only:
 
 - Balochistan conflict-year rows where UCDP location is Pakistan and territory
