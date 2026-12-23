@@ -447,11 +447,11 @@ def test_registry_pins_rights_version_encodings_and_approved_release_status() ->
     review_lock = load_review_lock(REVIEW_LOCK)
     assert review_lock.status == "approved"
     assert review_lock.raw_sha256 == (
-        "9dc115f9d4b3f2fa9f4b79f6cec047746b3c5445ad21c7a7cd6ce40b2ba3e2d3"
+        "3ab024f4e48d9cef7b27a8639c01d7c4ff62e78951eed334a7e8d018b30c11c9"
     )
     assert review_lock.rights_decision is not None
     assert review_lock.rights_decision.decision_id == (
-        "70534d32c68c4ca527ddff7f961c9b2c310e4c54b14e4ee9c8ef30eec32cc7ba"
+        "e69df51eee2cee57901dfdd3d5e6dc084225d5de7c673e3b78cf3bca81a0faa5"
     )
     assert tuple(pin.input_id for pin in review_lock.inputs) == (
         "actor_registry",
@@ -465,10 +465,10 @@ def test_registry_pins_rights_version_encodings_and_approved_release_status() ->
             "e818085eb8dc15595ccc391da8c53612afd3acc58118e71e2baa2373bf22947d"
         ),
         "conflict_years_sha256": (
-            "49b935073053595fbfcf2e6bcbfeb16a4f109f7c4773794de6e4619304b2071d"
+            "84069d894aba5a926c7dd59dacc4f2c781bf846ffd59f52c51e8d43a53290399"
         ),
         "country_years_sha256": (
-            "c4014180dfd783da1bc522505ddebe27d76158b5c49eecc5c5b8edc3d178da6f"
+            "cdcb8fa27626d11170ea0997c4471ba475c02bb503f1eae8309bf83bd809c7d8"
         ),
     }
 
@@ -970,6 +970,103 @@ def test_renewal_comparison_is_read_only_and_detects_new_rights(tmp_path, monkey
         renewal.compare(tmp_path)
     assert old_path.read_bytes() == old_raw
     assert lock_path.read_bytes() == lock_raw
+
+
+def _entry(anchor: str, text: str) -> str:
+    return (f'<div class="dataset-entry">\n<div class="dataset-heading" id="{anchor}"><h3>{text}</h3></div>\n'
+            f'<!-- <div> --><p title="</div>">Please cite</p>\n</div>')
+
+
+def _downloads_page(*, terms="CC BY 4.0", candidate="v26_0_7", actor="version 26.1", extra="", after="") -> bytes:
+    return (
+        f"<style>.dataset-entry {{}}</style>\n<p>All datasets are licensed under {terms}.</p>{extra}\n"
+        "<section>" + _entry("ged_global", "GED") + "\n" + _entry("candidate", candidate) + f"{after}</section><h2>Yearly</h2>"
+        "<section>" + _entry("armedconflict", "Armed Conflict") + "</section>"
+        "<section>" + _entry("actor", actor) + _entry("orgviocy", "Organized violence") + "</section><footer>UCDP</footer>"
+    ).encode()
+
+
+def test_a_changed_rights_page_passes_only_when_an_unused_dataset_entry_changed(monkeypatch):
+    from scripts import compare_ucdp_renewal as renewal
+
+    approved = _downloads_page()
+    commit = "a" * 40
+    monkeypatch.setattr(renewal, "_approved_page_digest", lambda named: sha256_bytes(approved) if named == commit else "0" * 64)
+    change = renewal._page_change(_downloads_page(candidate="v26_0_11"), approved, commit)
+    assert change == {
+        "approved_page_sha256": sha256_bytes(approved),
+        "approved_in_commit": commit,
+        "reviewed_entries_identical": ["armedconflict", "actor", "orgviocy"],
+        "changed_unused_entries": {
+            "candidate": {
+                "approved_sha256": sha256_bytes(_entry("candidate", "v26_0_7").encode()),
+                "current_sha256": sha256_bytes(_entry("candidate", "v26_0_11").encode()),
+            }
+        },
+        "rest_of_page_identical": True,
+    }
+    for changed in (
+        _downloads_page(terms="CC BY-NC 4.0"),
+        _downloads_page(actor="version 26.2"),
+        _downloads_page(extra="<p>Commercial use needs permission.</p>"),
+        _downloads_page().replace(b"<footer>UCDP</footer>", b"<footer>UCDP, terms apply</footer>"),
+        _downloads_page().replace(b"</section><h2>Yearly</h2>", b"</section><p>New terms</p><h2>Yearly</h2>"),
+        # Text beside an unused entry is not part of it, wherever the section puts it.
+        _downloads_page(after="<p>All datasets: no commercial use.</p>"),
+        _downloads_page(candidate="v26_0_11", after="<div>All datasets: no commercial use.</div>"),
+        _downloads_page().replace(b"</div>\n<div class", b"</div>\nNo commercial use.<div class", 1),
+        _downloads_page().replace(b"<section><div", b"<section>No commercial use.<div", 1),
+        # Markup that hides where an entry ends is refused, not guessed.
+        _downloads_page().replace(b"Please cite</p>\n</div></section><h2>", b"Please cite</p>\n</section><h2>"),
+        _downloads_page().replace(b"Please cite</p>\n</div>\n", b"Please cite</p>\n\n"),
+        _downloads_page(candidate='x</h3><div class="dataset-entry"></div><h3>'),
+        _downloads_page(after='<span class="note dataset-entry">Terms</span>'),
+        _downloads_page(candidate="v26_0_11</h3><textarea><div></textarea><h3>", after="Terms</div>"),
+        # An unused entry may change, but not appear, vanish, move or be replaced by its name.
+        _downloads_page().replace(_entry("candidate", "v26_0_7").encode(), b""),
+        _downloads_page().replace(_entry("candidate", "v26_0_7").encode(), b"[unused dataset candidate]"),
+        _downloads_page(after=_entry("newdataset", "v1")),
+        _downloads_page().replace(b'id="ged_global"', b'id="other"'),
+        _downloads_page().replace(b'id="orgviocy"', b'id="orgvioc"'),
+        _downloads_page().replace(b'id="orgviocy"', b'id="actor"'),
+        _downloads_page().replace(b'<div class="dataset-heading" id="candidate">', b"<div>"),
+    ):
+        with pytest.raises(UCDPBulkError, match="new source assessment|three reviewed datasets|unique anchor|never closed|reviewed form"):
+            renewal._page_change(changed, approved, commit)
+    # A page nobody approved cannot stand in for the approved one.
+    with pytest.raises(UCDPBulkError, match="not the one approved"):
+        renewal._page_change(_downloads_page(candidate="v26_0_11"), _downloads_page(terms="CC0"), commit)
+
+
+def test_the_earlier_page_digest_is_read_from_an_approved_lock_in_git(tmp_path, monkeypatch):
+    import subprocess
+
+    from scripts import compare_ucdp_renewal as renewal
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments],
+            cwd=tmp_path, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    lock = tmp_path / renewal.LOCK_PATH
+    lock.parent.mkdir()
+    commits = {}
+    for status in ("pending", "approved"):
+        lock.write_text(json.dumps({"status": status, "rights_decision": {"rights_page_snapshot_sha256": "b" * 64}}))
+        git("add", "-A")
+        git("commit", "-q", "-m", status)
+        commits[status] = git("rev-parse", "HEAD")
+    monkeypatch.setattr(renewal, "ROOT", tmp_path)
+    assert renewal._approved_page_digest(commits["approved"]) == "b" * 64
+    with pytest.raises(UCDPBulkError, match="was not approved"):
+        renewal._approved_page_digest(commits["pending"])
+    with pytest.raises(UCDPBulkError, match="holds no acquisition lock"):
+        renewal._approved_page_digest("c" * 40)
+    for unsafe in ("HEAD", commits["approved"][:12], "--output=x"):
+        with pytest.raises(UCDPBulkError, match="full 40 character hash"):
+            renewal._approved_page_digest(unsafe)
 
 
 def test_renewal_comparison_rejects_changed_observation_at_equal_count():

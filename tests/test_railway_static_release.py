@@ -459,7 +459,7 @@ def test_manifest_binds_reviewed_live_ucdp_release_without_claiming_upstream_sig
     )
     assert receipt["publication_state"] == "live"
     assert receipt["artifact"]["sha256"] == (
-        "5bce20b15fa55d2834e0c678c7bdbc413b84b999620a12a54150c736a1e0b752"
+        "56fa22387a9ba1aff6fcd2413189f0d4be27c61f4b9948cad4877b785da5b604"
     )
     assert receipt["trust"]["upstream_signature_status"] == "not_claimed"
     documentation = (ROOT / "docs/UCDP-AGGREGATE-CONTEXT.md").read_text()
