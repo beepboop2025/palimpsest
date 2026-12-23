@@ -110,6 +110,16 @@ _SINKS = re.compile(
 #   job registry, plus arguments from a closed character set. No shell, stdin is
 #   closed, the environment is rebuilt without credentials, and the job runs in a
 #   private copy of its declared inputs; fetched bytes never become argv.
+#   build_newsroom.py: inside a publication snapshot it reads the reviewed reading
+#   pages from the committed HEAD of the local checkout. Absolute /usr/bin/git with
+#   three fixed verbs; the page paths come from a closed table in our own code and
+#   the object IDs from Git's own listing of that commit. Replacement objects are
+#   disabled, stdin is closed, environment and timeout are fixed, no shell is used.
+#   compare_ucdp_renewal.py: reads one fixed file, our own acquisition lock, at a
+#   commit a person names while renewing a rights review. The commit must be an exact
+#   40-hex object ID before argv is built. Absolute /usr/bin/git, replacement objects
+#   disabled, stdin closed, environment and timeout fixed, no shell. The downloaded
+#   rights page and release files never enter argv.
 _ALLOWED = {
     ("ops/osint-sync/railway_osint_sync.py", "subprocess."),
     ("ops/osint-sync/native_osint_sync.py", "subprocess."),
@@ -124,7 +134,9 @@ _ALLOWED = {
     ("scripts/pages_artifact_capacity.py", "subprocess."),
     ("scripts/build_china_econ_export.py", "subprocess."),
     ("scripts/build_china_econ_lineage.py", "subprocess."),
+    ("scripts/build_newsroom.py", "subprocess."),
     ("scripts/build_pages_binary_allowlist.py", "subprocess."),
+    ("scripts/compare_ucdp_renewal.py", "subprocess."),
     ("scripts/push_data_commit.py", "subprocess."),
     ("scripts/recover_readings_ledger.py", "subprocess."),
     ("scripts/reproduce_all.py", "subprocess."),
@@ -172,6 +184,69 @@ def test_pages_binary_allowlist_keeps_a_closed_git_boundary():
     assert ast.literal_eval(keywords["timeout"]) == 120
     assert 'GIT_EXECUTABLE = "/usr/bin/git"' in source
     assert "shell=True" not in source
+
+
+def _closed_git_call(relative: str) -> tuple[str, dict[str, str], str]:
+    """The one subprocess call of a script: its argv, its keywords and the source it sits in."""
+    source = (ROOT / relative).read_text(encoding="utf-8")
+    calls = [
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "subprocess"
+    ]
+    assert [call.func.attr for call in calls] == ["run"], relative
+    (call,) = calls
+    assert "shell=True" not in source
+    return (
+        ast.unparse(call.args[0]),
+        {keyword.arg: ast.unparse(keyword.value) for keyword in call.keywords},
+        source,
+    )
+
+
+def test_newsroom_reads_the_selected_source_through_a_closed_git_boundary():
+    argv, keywords, source = _closed_git_call("scripts/build_newsroom.py")
+
+    assert argv == (
+        "[_GIT_EXECUTABLE, '--no-replace-objects', '-C', str(root), *arguments]"
+    )
+    assert keywords == {
+        "capture_output": "True",
+        "check": "False",
+        "env": "_GIT_ENVIRONMENT",
+        "stdin": "subprocess.DEVNULL",
+        "timeout": "_GIT_TIMEOUT_SECONDS",
+    }
+    assert '_GIT_EXECUTABLE = "/usr/bin/git"' in source
+    # One definition and three reviewed uses, each with a fixed verb.
+    assert source.count("_selected_source_git(") == 4
+    assert '_selected_source_git(root, "rev-parse", "--show-toplevel")' in source
+    assert 'root, "ls-tree", "-z", "HEAD", "--", *sorted(wanted)' in source
+    assert '_selected_source_git(root, "cat-file", "blob", object_id)' in source
+
+
+def test_ucdp_renewal_comparison_keeps_a_closed_git_boundary():
+    argv, keywords, source = _closed_git_call("scripts/compare_ucdp_renewal.py")
+
+    assert argv == (
+        "[GIT_EXECUTABLE, '--no-replace-objects', 'show', f'{commit}:{LOCK_PATH}']"
+    )
+    assert keywords == {
+        "capture_output": "True",
+        "check": "False",
+        "cwd": "ROOT",
+        "env": "GIT_ENVIRONMENT",
+        "stdin": "subprocess.DEVNULL",
+        "timeout": "GIT_TIMEOUT_SECONDS",
+    }
+    assert 'GIT_EXECUTABLE = "/usr/bin/git"' in source
+    assert 'LOCK_PATH = "config/ucdp_acquisition_lock.json"' in source
+    assert source.index('re.fullmatch(r"[0-9a-f]{40}", commit)') < source.index(
+        "subprocess.run("
+    )
 
 
 def test_mcp_release_verifier_keeps_a_closed_gpgv_boundary():

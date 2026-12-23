@@ -35,6 +35,16 @@ from scripts.ucdp_bulk_pull import (
 
 
 LOCK_PATH = "config/ucdp_acquisition_lock.json"
+GIT_EXECUTABLE = "/usr/bin/git"
+GIT_ENVIRONMENT = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_NO_REPLACE_OBJECTS": "1",
+    "GIT_TERMINAL_PROMPT": "0",
+    "LC_ALL": "C",
+    "PATH": "/usr/bin:/bin",
+}
+GIT_TIMEOUT_SECONDS = 60
 # The Download Center's own anchors for the three datasets the aggregate reads.
 REVIEWED_ENTRIES = ("armedconflict", "actor", "orgviocy")
 # Elements whose content a browser does not read as ordinary markup. Inside an
@@ -121,9 +131,18 @@ def _approved_page_digest(commit: str) -> str:
     """The rights page an approved lock bound at this commit, read from Git and never from the caller."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise bulk.UCDPBulkError("name the approving commit by its full 40 character hash")
-    found = subprocess.run(
-        ["git", "show", f"{commit}:{LOCK_PATH}"], cwd=ROOT, capture_output=True, check=False
-    )
+    try:
+        found = subprocess.run(
+            [GIT_EXECUTABLE, "--no-replace-objects", "show", f"{commit}:{LOCK_PATH}"],
+            capture_output=True,
+            check=False,
+            cwd=ROOT,
+            env=GIT_ENVIRONMENT,
+            stdin=subprocess.DEVNULL,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise bulk.UCDPBulkError("the approving commit could not be read from Git") from exc
     if found.returncode:
         raise bulk.UCDPBulkError("the approving commit holds no acquisition lock")
     lock = json.loads(found.stdout)
