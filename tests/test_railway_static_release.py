@@ -1189,6 +1189,34 @@ def test_server_serves_manifest_bound_publication(tmp_path: Path) -> None:
         thread.join(timeout=5)
 
 
+def test_only_the_newsroom_reading_is_readable_from_the_lab_desk(tmp_path: Path) -> None:
+    root = _publication_root(tmp_path)
+    (root / "readings" / "newsroom-latest.json").write_text("{}\n", encoding="utf-8")
+    manifest_module.write_manifest(root, "b" * 40, "2026-08-26T18:00:00Z")
+    server = server_module.create_server(root, "127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}"
+
+        def allowed(route: str, origin: str) -> str | None:
+            request = urllib.request.Request(base + route, headers={"Origin": origin})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                assert response.status == 200
+                return response.headers["Access-Control-Allow-Origin"]
+
+        # The same answer for every caller: a cache can never hand one origin's permission to another.
+        for origin in ("https://liquilens.in", "https://example.org"):
+            assert allowed("/readings/newsroom-latest.json", origin) == "https://liquilens.in"
+            assert allowed("/readings/chinese-translations-latest.json", origin) is None
+            assert allowed("/healthz", origin) is None
+            assert allowed("/belt-and-road/", origin) is None
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
 def test_server_never_caches_mutable_evidence_lake_pair(
     tmp_path: Path,
 ) -> None:
