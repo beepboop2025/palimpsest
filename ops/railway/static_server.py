@@ -52,6 +52,10 @@ GROWTH_EVENT_SOURCES = frozenset(
 GROWTH_EVENT_PAGE_RE = re.compile(
     r"^/(?:news/|news/china/situation/(?:page/[1-9][0-9]*/)?|)$"
 )
+# The newsroom reading is the one file a page outside this site reads in the reader's browser: the lab's news desk
+# at liquilens.in/desk/. It names that origin exactly, so no other page on the web gains a cross-origin read.
+NEWSROOM_READING_PATH = "/readings/newsroom-latest.json"
+NEWSROOM_READER_ORIGIN = "https://liquilens.in"
 FRESHNESS_SCHEMA = "palimpsest.publication-freshness.v1"
 FRESHNESS_ATTESTATION_SCHEMA = "palimpsest.publication-freshness-attestation.v1"
 NEWSWIRE_SCHEMA = "palimpsest-newswire.v1"
@@ -492,6 +496,8 @@ class PalimpsestStaticHandler(SimpleHTTPRequestHandler):
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("X-Frame-Options", "DENY")
         path = urlsplit(self.path).path
+        if path == NEWSROOM_READING_PATH:
+            self.send_header("Access-Control-Allow-Origin", NEWSROOM_READER_ORIGIN)
         if path in {
             "/healthz",
             "/livez",
