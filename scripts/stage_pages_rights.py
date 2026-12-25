@@ -3868,7 +3868,7 @@ def _restricted_html(status: Mapping[str, Any]) -> bytes:
 <html lang="en" data-palimpsest-publication-status="restricted">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="index,follow,max-snippet:-1"><title>China evidence hub · Palimpsest</title>
-<link rel="canonical" href="https://palimpsest.info/china/"><link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
+<link rel="canonical" href="https://www.palimpsest.info/china/"><link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 {site_nav.HEAD}
 {shared_style}</head>
 <body class="ps ps-restricted">{navigation}<main id="main">

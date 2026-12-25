@@ -761,14 +761,14 @@ def _page(
 <meta name="description" content="{_e(description)}">
 <meta name="robots" content="index,follow,max-snippet:-1">
 <meta name="palimpsest:schema-version" content="{INDEX_SCHEMA}">
-<link rel="canonical" href="{_e(canonical)}">
+<link rel="canonical" href="{_e(site_nav.web_address(canonical))}">
 <link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 <meta name="theme-color" content="#eaf2f3">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Palimpsest Observatory">
 <meta property="og:title" content="{_e(title)}">
 <meta property="og:description" content="{_e(description)}">
-<meta property="og:url" content="{_e(canonical)}">
+<meta property="og:url" content="{_e(site_nav.web_address(canonical))}">
 <script type="application/ld+json">{json_ld}</script>
 {site_nav.HEAD}
 <link rel="stylesheet" href="/assets/china.css">
@@ -1591,7 +1591,7 @@ def _sitemap(html_paths: Sequence[Path], index: Mapping[str, Any]) -> bytes:
         if route.endswith("index.html"):
             route = route[: -len("index.html")]
         urls.append(
-            f"  <url><loc>{_e('https://palimpsest.info' + route)}</loc><lastmod>{_e(modified)}</lastmod></url>"
+            f"  <url><loc>{_e(site_nav.WEB_ORIGIN + route)}</loc><lastmod>{_e(modified)}</lastmod></url>"
         )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

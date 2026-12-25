@@ -36,6 +36,11 @@ def web_address(url: str) -> str:
     return url.replace(f"{APEX_ORIGIN}/", f"{WEB_ORIGIN}/", 1) if url.startswith(f"{APEX_ORIGIN}/") else url
 
 
+def web_sitemap(xml: str) -> str:
+    """The same sitemap naming served addresses: a sitemap may list only its own host."""
+    return xml.replace(f"<loc>{APEX_ORIGIN}/", f"<loc>{WEB_ORIGIN}/")
+
+
 # The regional ledgers and Chinese-to-English desk stay visible beneath the
 # primary navigation. Keep
 # this as a separate, compact tuple rather than a flyout entry: a visitor should

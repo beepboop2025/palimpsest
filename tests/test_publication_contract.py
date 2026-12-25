@@ -622,26 +622,26 @@ def test_newsroom_discovery_and_live_json_cache_policy_are_explicit():
     llms = open(os.path.join(ROOT, "llms.txt"), encoding="utf-8").read()
     worker = open(os.path.join(ROOT, "sw.js"), encoding="utf-8").read()
 
-    assert "https://palimpsest.info/news/" in sitemap
+    assert "https://www.palimpsest.info/news/" in sitemap
     assert "https://palimpsest.info/news/" in llms
     assert "https://palimpsest.info/readings/newsroom-latest.json" in llms
-    assert "https://palimpsest.info/news/investigations/" in sitemap
+    assert "https://www.palimpsest.info/news/investigations/" in sitemap
     assert "https://palimpsest.info/news/investigations/" in llms
     assert "https://palimpsest.info/readings/investigations-latest.json" in llms
-    assert "https://palimpsest.info/news/analysis/" in sitemap
+    assert "https://www.palimpsest.info/news/analysis/" in sitemap
     assert "https://palimpsest.info/news/analysis/" in llms
     assert "https://palimpsest.info/readings/evidence-mesh-latest.json" in llms
     assert "https://palimpsest.info/readings/machine-investigations-latest.json" in llms
-    assert "https://palimpsest.info/news/standards/" in sitemap
+    assert "https://www.palimpsest.info/news/standards/" in sitemap
     assert "https://palimpsest.info/news/standards/" in llms
-    assert "https://palimpsest.info/china/" in sitemap
+    assert "https://www.palimpsest.info/china/" in sitemap
     assert "https://palimpsest.info/china/" in llms
     assert "https://palimpsest.info/readings/china-index-latest.json" in llms
     assert "https://palimpsest.info/protocol/china-index-v1.schema.json" in llms
     assert "https://palimpsest.info/readings/china-econ-observations.jsonl" in llms
     assert "https://palimpsest.info/readings/china-econ-forecast-latest.json" in llms
     assert "https://palimpsest.info/protocol/economic-forecast-v1.schema.json" in llms
-    assert "https://palimpsest.info/news/china/situation/" in sitemap
+    assert "https://www.palimpsest.info/news/china/situation/" in sitemap
     assert "https://palimpsest.info/news/china/situation/" in news_sitemap
     for url in (
         "https://palimpsest.info/news/china/situation/",
@@ -654,12 +654,12 @@ def test_newsroom_discovery_and_live_json_cache_policy_are_explicit():
         "https://palimpsest.info/protocol/social-observations-v1.schema.json",
     ):
         assert url in llms
-    assert robots.splitlines().count("Sitemap: https://palimpsest.info/sitemap.xml") == 1
+    assert robots.splitlines().count("Sitemap: https://www.palimpsest.info/sitemap.xml") == 1
     assert robots.splitlines().count(
-        "Sitemap: https://palimpsest.info/news/sitemap.xml"
+        "Sitemap: https://www.palimpsest.info/news/sitemap.xml"
     ) == 1
     assert robots.splitlines().count(
-        "Sitemap: https://palimpsest.info/china/sitemap.xml"
+        "Sitemap: https://www.palimpsest.info/china/sitemap.xml"
     ) == 1
 
     assert 'const CACHE = "palimpsest-v25"' in worker

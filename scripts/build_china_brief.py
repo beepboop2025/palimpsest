@@ -57,7 +57,7 @@ from core.weibo_hotsearch_terms import (  # noqa: E402
 
 OUT = os.path.join(ROOT, "china-brief.html")
 META = os.path.join(ROOT, "readings", "china-brief.json")
-CANONICAL = "https://palimpsest.info/china-brief.html"
+CANONICAL = "https://www.palimpsest.info/china-brief.html"
 
 TITLE = "China brief — live censor attention · Palimpsest"
 DESCRIPTION = (

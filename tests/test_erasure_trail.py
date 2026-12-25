@@ -246,7 +246,7 @@ def test_desk_is_discoverable():
     openapi = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
     researchers = (ROOT / "for-researchers.html").read_text(encoding="utf-8")
     assert '("/news/china/erasure/", "Find a deleted post"' in nav
-    assert "https://palimpsest.info/news/china/erasure/" in sitemap
+    assert "https://www.palimpsest.info/news/china/erasure/" in sitemap
     assert "https://palimpsest.info/news/china/erasure/" in news_sitemap
     assert "https://palimpsest.info/news/china/erasure/" in llms
     assert "https://palimpsest.info/readings/erasure-trail-latest.json" in llms

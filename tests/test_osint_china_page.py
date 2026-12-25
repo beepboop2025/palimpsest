@@ -300,7 +300,7 @@ async function dispatch(path) {
 def test_route_is_present_on_every_discovery_surface():
     assert sync_nav.PAGES["osint-china.html"] == "/osint-china.html"
     assert '("/osint-china.html", "Signal board"' in _text("scripts/site_nav.py")
-    assert "https://palimpsest.info/osint-china.html" in _text("sitemap.xml")
+    assert "https://www.palimpsest.info/osint-china.html" in _text("sitemap.xml")
     assert "https://palimpsest.info/osint-china.html" in _text("llms.txt")
     assert '"/osint-china.html"' in _text("sw.js")
     assert 'href="/news/china/erasure/"' in _text("osint-china.html")
