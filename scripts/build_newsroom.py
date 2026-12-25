@@ -1770,8 +1770,11 @@ def _historical_wire_share_outputs(
             raise newsroom.NewsroomError(
                 f"historical wire event page is not UTF-8: {event_id}"
             ) from exc
-        canonical = f'<link rel="canonical" href="{event["url"]}">'
-        if canonical not in source_html:
+        # Pages retained from before December 2026 name the apex address.
+        if not any(
+            f'<link rel="canonical" href="{address}">' in source_html
+            for address in (site_nav.web_address(event["url"]), event["url"])
+        ):
             raise newsroom.NewsroomError(
                 f"historical wire event page has the wrong canonical: {event_id}"
             )
@@ -7847,13 +7850,16 @@ def _generated_pagination_page(raw: bytes, *, relative: Path) -> bool:
     body_marker = _PAGINATION_LAYOUTS.get(archive_root)
     if body_marker is None:
         return False
-    canonical = f"{SITE}/{relative.parent.as_posix()}/".encode("ascii")
-    return all(
+    apex = f"{SITE}/{relative.parent.as_posix()}/"
+    # Pages written before December 2026 name the apex address.
+    return any(
+        b'<link rel="canonical" href="' + address + b'">' in raw
+        and b'<meta property="og:url" content="' + address + b'">' in raw
+        for address in (site_nav.web_address(apex).encode("ascii"), apex.encode("ascii"))
+    ) and all(
         marker in raw
         for marker in (
             b'<meta name="author" content="Palimpsest Observatory">',
-            b'<link rel="canonical" href="' + canonical + b'">',
-            b'<meta property="og:url" content="' + canonical + b'">',
             body_marker,
             b"</body></html>",
         )

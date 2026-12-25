@@ -13,7 +13,7 @@ import pytest
 
 from core import newsroom
 from core.china_econ_export import load_source_policy
-from scripts import build_newsroom, share_cards, stage_pages_rights
+from scripts import build_newsroom, share_cards, site_nav, stage_pages_rights
 
 
 def _spec(**overrides):
@@ -494,7 +494,8 @@ def test_generated_story_and_data_families_cannot_fall_back_to_generic_card():
         )
 
 
-def test_historical_wire_alias_gets_its_own_complete_contextual_metadata(tmp_path):
+@pytest.mark.parametrize("origin", [site_nav.APEX_ORIGIN, site_nav.WEB_ORIGIN])
+def test_historical_wire_alias_gets_its_own_complete_contextual_metadata(tmp_path, origin):
     wire = json.loads(Path("readings/newswire-latest.json").read_text(encoding="utf-8"))
     event = wire["events"][0]
     event_id = event["event_id"]
@@ -503,7 +504,7 @@ def test_historical_wire_alias_gets_its_own_complete_contextual_metadata(tmp_pat
     (directory / "story.json").write_bytes(build_newsroom._pretty_json(event))
     (directory / "index.html").write_text(
         f'''<!doctype html><html><head>
-<link rel="canonical" href="{event["url"]}">
+<link rel="canonical" href="{event["url"].replace(site_nav.APEX_ORIGIN, origin)}">
 <meta property="og:image" content="{build_newsroom.OG_IMAGE}">
 <meta name="twitter:image" content="{build_newsroom.OG_IMAGE}">
 <link rel="stylesheet" href="/assets/newsroom.css">
