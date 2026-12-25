@@ -764,7 +764,7 @@ def test_public_evidence_capsule_guide_is_indexed_and_downloadable() -> None:
     assert f'href="{example}"' in page
     assert "not a moving “latest” alias" in page
     assert "scripts/evidence_capsule.py verify" in page
-    assert "https://palimpsest.info/evidence-capsules.html" in (
+    assert "https://www.palimpsest.info/evidence-capsules.html" in (
         ROOT / "sitemap.xml"
     ).read_text()
     assert "evidence-capsules.html" in (ROOT / "llms.txt").read_text()

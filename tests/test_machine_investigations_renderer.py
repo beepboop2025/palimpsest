@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from core import investigations, machine_investigations, newsroom, newswire
-from scripts import build_newsroom
+from scripts import build_newsroom, site_nav
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,9 +204,9 @@ def test_sitemap_marks_only_analysis_reports_as_news(publication) -> None:
         feed, wire, human, fresh_machine
     ).decode("utf-8")
 
-    assert "https://palimpsest.info/news/analysis/" in sitemap
+    assert "https://www.palimpsest.info/news/analysis/" in sitemap
     for case in fresh_machine["cases"]:
-        absolute = build_newsroom._machine_case_public_url(case)
+        absolute = site_nav.web_address(build_newsroom._machine_case_public_url(case))
         fragment = sitemap[sitemap.index(f"<loc>{absolute}</loc>") :]
         fragment = fragment[: fragment.index("</url>")]
         assert ("<news:news>" in fragment) is (
@@ -231,12 +231,13 @@ def test_sitemap_removes_news_metadata_after_two_days(publication) -> None:
     ).decode("utf-8")
 
     for case in old_machine["cases"]:
-        absolute = build_newsroom._machine_case_public_url(case)
+        absolute = site_nav.web_address(build_newsroom._machine_case_public_url(case))
         fragment = sitemap[sitemap.index(f"<loc>{absolute}</loc>") :]
         fragment = fragment[: fragment.index("</url>")]
         assert "<news:news>" not in fragment
     for event in old_wire["events"]:
-        fragment = sitemap[sitemap.index(f"<loc>{event['url']}</loc>") :]
+        absolute = site_nav.web_address(event["url"])
+        fragment = sitemap[sitemap.index(f"<loc>{absolute}</loc>") :]
         fragment = fragment[: fragment.index("</url>")]
         assert "<news:news>" not in fragment
 

@@ -927,14 +927,14 @@ def render_html(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>How China censorship is practiced · piece-level evidence · Palimpsest</title>
 <meta name="description" content="Piece-level China censorship-practice dossiers: exact post or article, observed or reported mechanism, actor attribution, timeline, Palimpsest measurements, evidence hashes, counter-readings and unknowns.">
-<link rel="canonical" href="{SITE}/news/china/erasure/">
+<link rel="canonical" href="{site_nav.WEB_ORIGIN}/news/china/erasure/">
 <link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Palimpsest">
 <meta property="og:title" content="How censorship was practiced — piece by piece">
 <meta property="og:description" content="Exact evidence state, mechanism, actor attribution, timeline, measurement receipts and claim limits for every qualifying item Palimpsest captured.">
-<meta property="og:url" content="{SITE}/news/china/erasure/">
+<meta property="og:url" content="{site_nav.WEB_ORIGIN}/news/china/erasure/">
 <meta property="og:image" content="{SITE}/brand/og-site.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/dashboards/assets/tikto.css">

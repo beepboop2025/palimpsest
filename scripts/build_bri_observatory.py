@@ -1807,7 +1807,7 @@ def _render_analysis_html(article: Mapping[str, object]) -> bytes:
 <title>{_esc(article["title"])} · Palimpsest analysis</title>
 <meta name="description" content="{_esc(article["dek"])}">
 <meta name="robots" content="index,follow,max-snippet:-1">
-<link rel="canonical" href="https://palimpsest.info{_esc(canonical_path)}">
+<link rel="canonical" href="https://www.palimpsest.info{_esc(canonical_path)}">
 <link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 <meta name="theme-color" content="#edf2ec">
 <script type="application/ld+json">{json_ld}</script>
@@ -2282,7 +2282,7 @@ def _render_gwadar_html(
 <title>Gwadar and CPEC evidence · Palimpsest</title>
 <meta name="description" content="A provenance-first Gwadar and CPEC source-readiness dossier covering the port, free zone, connectivity, public services and Balochistan political economy.">
 <meta name="robots" content="index,follow,max-snippet:-1">
-<link rel="canonical" href="https://palimpsest.info/belt-and-road/gwadar/">
+<link rel="canonical" href="https://www.palimpsest.info/belt-and-road/gwadar/">
 <link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 <meta name="theme-color" content="#edf2ec">
 {site_nav.HEAD}
@@ -2364,7 +2364,7 @@ def _render_regional_dossier_html(
 <title>{_esc(label)} evidence · Palimpsest</title>
 <meta name="description" content="A current, provenance-first {_esc(label)} evidence dossier with attributed regional reporting and exact source readiness.">
 <meta name="robots" content="index,follow,max-snippet:-1">
-<link rel="canonical" href="https://palimpsest.info{_esc(canonical_path)}">
+<link rel="canonical" href="https://www.palimpsest.info{_esc(canonical_path)}">
 <link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 <meta name="theme-color" content="#edf2ec">
 {site_nav.HEAD}
@@ -2632,7 +2632,7 @@ def _render_html(
 <title>Belt and Road Observatory · Palimpsest</title>
 <meta name="description" content="A provenance-first global Belt and Road infrastructure and economics source ledger, with deep Pakistan, Gwadar, Balochistan, Myanmar and Kyaukpyu coverage.">
 <meta name="robots" content="index,follow,max-snippet:-1">
-<link rel="canonical" href="https://palimpsest.info/belt-and-road/">
+<link rel="canonical" href="https://www.palimpsest.info/belt-and-road/">
 <link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
 <meta name="theme-color" content="#edf2ec">
 <script type="application/ld+json">{schema_org}</script>

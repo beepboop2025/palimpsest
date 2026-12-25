@@ -1907,6 +1907,7 @@ def _head(
     image_alt: str = "Palimpsest evidence observatory",
     robots: str = "index, follow, max-image-preview:large, max-snippet:-1",
 ) -> str:
+    canonical = site_nav.web_address(canonical)
     article_meta = ""
     if published_at:
         article_meta += (
@@ -6056,7 +6057,7 @@ def build_sitemap(
 {chr(10).join(urls)}
 </urlset>
 """
-    return xml.encode("utf-8")
+    return site_nav.web_sitemap(xml).encode("utf-8")
 
 
 def _machine_evidence_archive_path(evidence: Mapping[str, Any]) -> Path:

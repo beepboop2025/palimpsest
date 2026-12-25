@@ -6,6 +6,8 @@ import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from scripts import site_nav
+
 
 ROOT = Path(__file__).resolve().parent.parent
 BRI_WDI_RELEASE_A_SHA = "14b06772dfed6cdc736279c9ab61b444e5846598"
@@ -290,7 +292,7 @@ def test_openapi_publishes_the_complete_gfi_v2_transcript_matrix():
 
 def test_developer_page_exposes_every_activation_path():
     page = (ROOT / "developers.html").read_text(encoding="utf-8")
-    assert '<link rel="canonical" href="https://palimpsest.info/developers.html">' in page
+    assert '<link rel="canonical" href="https://www.palimpsest.info/developers.html">' in page
     assert 'rel="service-desc" type="application/vnd.oai.openapi+json"' in page
     assert "/openapi.json" in page
     assert "https://api.seiche.info/palimpsest/mcp" in page
@@ -312,8 +314,8 @@ def test_discovery_files_and_home_link_to_the_developer_surface():
     llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
     home = (ROOT / "index.html").read_text(encoding="utf-8")
     nav = (ROOT / "scripts" / "site_nav.py").read_text(encoding="utf-8")
-    assert "https://palimpsest.info/developers.html" in sitemap
-    assert "https://palimpsest.info/evals/" in sitemap
+    assert "https://www.palimpsest.info/developers.html" in sitemap
+    assert "https://www.palimpsest.info/evals/" in sitemap
     assert "https://palimpsest.info/evals/" in llms
     assert "https://palimpsest.info/evals/feed.json" in llms
     assert "https://palimpsest.info/developers.html" in llms
@@ -357,7 +359,7 @@ def test_evidence_atlas_is_discoverable_by_humans_and_agents():
     llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
     card = _json("product-card.json")
 
-    assert "https://palimpsest.info/data.html" in sitemap
+    assert "https://www.palimpsest.info/data.html" in sitemap
     assert "https://palimpsest.info/data.html" in llms
     assert "https://palimpsest.info/readings/public-data-catalog-latest.json" in llms
     assert card["evidence"]["data_catalog_json"].endswith("/readings/public-data-catalog-latest.json")
@@ -372,18 +374,18 @@ def test_stable_public_surfaces_have_exact_sitemap_and_canonical_urls():
         for location in sitemap.findall("s:url/s:loc", namespace)
     }
     surfaces = {
-        "fund.html": "https://palimpsest.info/fund.html",
+        "fund.html": "https://www.palimpsest.info/fund.html",
         "readings/app-store.html": (
-            "https://palimpsest.info/readings/app-store.html"
+            "https://www.palimpsest.info/readings/app-store.html"
         ),
         "readings/blocklist.html": (
-            "https://palimpsest.info/readings/blocklist.html"
+            "https://www.palimpsest.info/readings/blocklist.html"
         ),
         "readings/in-path-interference.html": (
-            "https://palimpsest.info/readings/in-path-interference.html"
+            "https://www.palimpsest.info/readings/in-path-interference.html"
         ),
         "readings/inside-view.html": (
-            "https://palimpsest.info/readings/inside-view.html"
+            "https://www.palimpsest.info/readings/inside-view.html"
         ),
     }
 
@@ -399,9 +401,9 @@ def test_china_observatory_is_discoverable_by_humans_and_agents():
     llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
     home = (ROOT / "index.html").read_text(encoding="utf-8")
 
-    assert "https://palimpsest.info/china/" in sitemap
+    assert "https://www.palimpsest.info/china/" in sitemap
     assert "https://palimpsest.info/china/" in llms
-    assert "Sitemap: https://palimpsest.info/china/sitemap.xml" in robots
+    assert "Sitemap: https://www.palimpsest.info/china/sitemap.xml" in robots
     assert 'href="/china/">Open China Observatory' in home
     assert "https://palimpsest.info/readings/china-index-latest.json" in llms
     assert "https://palimpsest.info/protocol/china-index-v1.schema.json" in llms
@@ -423,7 +425,7 @@ def test_china_situation_and_social_observations_are_agent_discoverable():
     news_sitemap = (ROOT / "news" / "sitemap.xml").read_text(encoding="utf-8")
     situation_url = "https://palimpsest.info/news/china/situation/"
 
-    assert situation_url in root_sitemap
+    assert site_nav.web_address(situation_url) in root_sitemap
     assert situation_url in news_sitemap
     for url in (
         situation_url,
@@ -490,8 +492,8 @@ def test_scamshield_guide_is_crawlable_citable_and_safety_bounded():
     llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
     card = _json("product-card.json")
 
-    assert f'<link rel="canonical" href="{guide_url}">' in guide
-    assert guide_url in sitemap
+    assert f'<link rel="canonical" href="{site_nav.web_address(guide_url)}">' in guide
+    assert site_nav.web_address(guide_url) in sitemap
     assert guide_url in llms
     assert card["access"]["scamshield_public_guide"] == guide_url
     assert "ScamShield by Palimpsest" in guide

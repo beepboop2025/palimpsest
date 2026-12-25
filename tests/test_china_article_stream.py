@@ -440,11 +440,11 @@ def test_build_outputs_adds_paginated_stream_and_machine_formats(publication):
     for page in range(2, n_pages + 1):
         assert Path("news/china/page") / str(page) / "index.html" in outputs
     sitemap = outputs[Path("news/sitemap.xml")].decode()
-    assert "https://palimpsest.info/news/china/" in sitemap
-    assert ("https://palimpsest.info/news/china/analysis/" in sitemap) == (
+    assert "https://www.palimpsest.info/news/china/" in sitemap
+    assert ("https://www.palimpsest.info/news/china/analysis/" in sitemap) == (
         not analysis_denied
     )
-    assert f"https://palimpsest.info/news/china/page/{n_pages}/" in sitemap
+    assert f"https://www.palimpsest.info/news/china/page/{n_pages}/" in sitemap
 
 
 def test_cross_instrument_analysis_is_cited_bounded_and_current(publication):
