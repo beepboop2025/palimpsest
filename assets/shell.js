@@ -988,6 +988,36 @@
     document.head.appendChild(beacon);
   }
 
+  /* ------------------------------------------------------- company line ---- */
+  /* The home page carries this line in its own markup. Every other page that
+     loads the shell gets it here, so one edit reaches all of them. */
+  function initCompanyLine() {
+    if (document.querySelector("[data-company-line]")) return;
+    function part(tag, text, href) {
+      var node = document.createElement(tag);
+      node.textContent = text;
+      if (href) node.setAttribute("href", href);
+      return node;
+    }
+    var footer = document.createElement("footer");
+    footer.className = "ps-company";
+    footer.setAttribute("data-company-line", "");
+    footer.setAttribute("aria-label", "Company details");
+    var line = document.createElement("p");
+    [
+      part("span", "Palimpsest is run by LIQUILENS PRIVATE LIMITED, CIN U62011RJ2026PTC116792. " +
+        "Registered office: A-86, Tapovan Vihar, Jagatpura, Jaipur, Rajasthan 302017, India. " +
+        "Questions and grievances: Mrinal Singh Meena, Founder and Director, "),
+      part("a", "mrinal@liquilens.in", "mailto:mrinal@liquilens.in"),
+      part("span", ". "),
+      part("a", "Privacy", "/privacy.html"),
+      part("span", " · "),
+      part("a", "Terms", "/terms.html")
+    ].forEach(function (node) { line.appendChild(node); });
+    footer.appendChild(line);
+    document.body.appendChild(footer);
+  }
+
   /* ---------------------------------------------------- freshness lease ---- */
   /* GitHub Pages can publish a new edition while a reader keeps an old tab
      open indefinitely. Renew that tab after one hour, but never destroy text a
@@ -1021,6 +1051,7 @@
     initReveal();
     initPageShare();
     initCardShare();
+    initCompanyLine();
     initWebAnalytics();
     initGrowthEvidence();
     initFreshnessLease();
