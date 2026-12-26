@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Palimpsest</title>
+<meta name="description" content="What the Palimpsest site, its API and its Telegram bot record, who handles it, and how to ask for a correction or removal in private.">
+<link rel="canonical" href="https://www.palimpsest.info/privacy.html">
+<link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg">
+<link rel="stylesheet" href="/dashboards/assets/tikto.css">
+<link rel="stylesheet" href="/assets/shell.css">
+<style>
+  .lg { padding-bottom: 56px; }
+  .lg p, .lg li { color: var(--tk-text-2); max-width: 76ch; font-size: 15px; line-height: 1.65; }
+  .lg p { margin: 0 0 12px; }
+  .lg ul { max-width: 76ch; margin: 0 0 12px; padding-left: 20px; }
+  .lg li { margin: 7px 0; }
+  .lg b { color: var(--tk-text-1); }
+</style>
+</head>
+<body class="ps">
+<!--PS_NAV-->
+<a class="ps-skip" href="#main">Skip to content</a>
+<nav class="ps-nav ps-workspace" aria-label="Primary">
+<div class="ps-workspace-masthead">
+<a class="ps-workspace-brand" href="/"><img src="/brand/palimpsest-icon.svg" width="28" height="28" alt=""><span><b>Palimpsest</b><small>China, economics and the public record</small></span></a>
+<div class="family-network" role="navigation" aria-label="Research products"><a href="https://liquilens.in/">LiquiLens</a><a href="https://seiche.info/">Seiche</a><a href="https://liquilens-undertow.com/">Undertow</a><a href="/" aria-current="page">Palimpsest</a><a href="https://www.narcoscope.com/">NarcoScope</a></div>
+<a class="family-api" href="/developers.html">API &amp; agents</a>
+</div>
+<button class="ps-workspace-toggle" type="button" aria-expanded="false" aria-controls="ps-workspace-navigation"><span>Browse research</span><span data-workspace-current>Palimpsest <b aria-hidden="true">⌄</b></span></button>
+<div class="ps-workspace-panel" id="ps-workspace-navigation">
+<label class="ps-workspace-search"><span>Find a view</span><input type="search" placeholder="China, maps, records…" aria-label="Find a research view"></label>
+<section class="ps-workspace-section"><h2>Funding and financial research</h2><a class="ps-workspace-link" href="https://seiche.info/#RESEARCH/china/0">China evidence → funding context</a><a class="ps-workspace-link" href="https://seiche.info/#RESEARCH/regions/0">Regional evidence → market research</a><a class="ps-workspace-link" href="https://liquilens.in/start/">Institution filings · LiquiLens</a><a class="ps-workspace-link" href="https://liquilens-undertow.com/markets/crypto/">Exit liquidity · Undertow</a></section>
+<section class="ps-workspace-section"><h2>Data library</h2><a class="ps-workspace-link" href="/research/markets/">All datasets</a><a class="ps-workspace-link" href="/research/markets/?market=drugs">Drugs</a><a class="ps-workspace-link" href="/research/markets/?market=arms">Arms</a><a class="ps-workspace-link" href="/research/markets/?market=economy">Informal economy</a></section>
+<section class="ps-workspace-section"><h2>China research</h2><a class="ps-workspace-link" href="/china/evidence/">Evidence observatory</a><a class="ps-workspace-link" href="/china/economy/">Economic health</a><a class="ps-workspace-link" href="/news/china/situation/">Situation desk</a><a class="ps-workspace-link" href="/china/">Source observatory</a></section>
+<section class="ps-workspace-section"><h2>Connected regional desks</h2><a class="ps-workspace-link" href="/research/connected/">Connected research</a><a class="ps-workspace-link" href="/belt-and-road/">Belt and Road</a><a class="ps-workspace-link" href="/belt-and-road/gwadar/">CPEC / Gwadar</a><a class="ps-workspace-link" href="/belt-and-road/balochistan/">Balochistan</a><a class="ps-workspace-link" href="/belt-and-road/myanmar/">Myanmar</a></section>
+<details class="ps-workspace-section ps-workspace-group"><summary>Reporting &amp; records</summary><a class="ps-workspace-link" href="/journal/">Findings</a><a class="ps-workspace-link" href="/news/">Live news</a><a class="ps-workspace-link" href="/news/china/rumour/">Public vantages</a><a class="ps-workspace-link" href="/osint-china.html">Signal board</a><a class="ps-workspace-link" href="/china-brief.html">China Brief</a><a class="ps-workspace-link" href="/weekly-situation.html">Weekly situation report</a><a class="ps-workspace-link" href="/news/china/analysis/">Censorship analysis</a><a class="ps-workspace-link" href="/china/sources/">Source ledger</a><a class="ps-workspace-link" href="/china/releases/">Release monitors</a><a class="ps-workspace-link" href="/news/china/erasure/">Find a deleted post</a><a class="ps-workspace-link" href="/status.html">Collector health</a><a class="ps-workspace-link" href="/dashboards/ddti_dashboard.html">Live deletion monitor</a><a class="ps-workspace-link" href="/news/china/english/">Chinese → English</a></details>
+<details class="ps-workspace-section ps-workspace-group"><summary>Methods &amp; tools</summary><a class="ps-workspace-link" href="/guides/telegram-scam-message-checker/">Check a scam message</a><a class="ps-workspace-link" href="/readings/eval-registry.html">Verify an AI eval</a><a class="ps-workspace-link" href="/evidence-capsules.html">Verify a claim offline</a><a class="ps-workspace-link" href="/cite.html">Cite a signal</a><a class="ps-workspace-link" href="/challenge.html">Challenge a number</a><a class="ps-workspace-link" href="/forecast-scorecard.html">Forecast scorecard</a><a class="ps-workspace-link" href="/feeds/">Feeds directory</a><a class="ps-workspace-link" href="/evals/">Eval methods journal</a><a class="ps-workspace-link" href="/data.html">Download data</a><a class="ps-workspace-link" href="/developers.html">API + MCP</a><a class="ps-workspace-link" href="/for-researchers.html">Method</a><a class="ps-workspace-link" href="/updates/2026-08-17-listening-pass/">What changed after feedback</a><a class="ps-workspace-link" href="/fund.html">Fund the work</a><a class="ps-workspace-link" href="https://github.com/beepboop2025/palimpsest">Source repository</a></details>
+<p class="ps-workspace-empty" hidden>No matching views. Try another topic.</p>
+<a class="ps-workspace-partner" href="https://www.narcoscope.com/">NarcoScope<span>Drugs, arms and informal economies</span></a>
+</div></nav>
+<!--/PS_NAV-->
+<main id="main" class="ps-wrap lg">
+  <header class="ps-pagehead">
+    <p class="ps-kicker">Privacy · effective 26 December 2026</p>
+    <h1 class="ps-h1">What we record, and what we do not</h1>
+    <p class="ps-lede">You can read everything here without an account. This page lists what is recorded all the same, and by whom.</p>
+  </header>
+
+  <section id="who">
+    <h2 class="ps-section-head">Who runs Palimpsest</h2>
+    <p>Palimpsest is run by LIQUILENS PRIVATE LIMITED, CIN U62011RJ2026PTC116792. Registered office: A-86, Tapovan Vihar, Jagatpura, Jaipur, Rajasthan 302017, India. Questions and grievances: Mrinal Singh Meena, Founder and Director, <a href="mailto:mrinal@liquilens.in">mrinal@liquilens.in</a>.</p>
+  </section>
+
+  <section id="site">
+    <h2 class="ps-section-head">This website</h2>
+    <p>Our pages set no cookies, and there are no accounts. These parties handle data when you open a page:</p>
+    <ul>
+      <li><b>Railway</b> hosts the site. Our web server writes one line for each request: the network address it came from, the time, the page and the result. Railway holds that log.</li>
+      <li><b>Cloudflare Web Analytics</b> runs on almost every page. Your browser loads its script from Cloudflare. It counts page views and how fast pages load, without cookies. It loads whatever your Do Not Track or Global Privacy Control setting says.</li>
+      <li><b>Google Fonts</b> supplies typefaces on almost every page. Your browser asks Google for them, so Google receives your IP address, your browser type and the address of this site.</li>
+      <li><b>NarcoScope</b>, a site of the same company. The home page asks it for its latest story, so its server receives the same kind of request.</li>
+    </ul>
+    <p><b>Our own count of a few actions.</b> On the home page, the newsroom front page and the China situation desk, we count when a reader opens a brief, a feed or a Telegram link, copies a citation, starts a download, or stays on the page for a while. Each record holds the action, the place on the page, the page, a broad source such as search or social, and the time. It holds no IP address and no identifier. The count is off if your browser sends Do Not Track or Global Privacy Control.</p>
+    <p><b>On your device.</b> Your browser may keep copies of pages you opened, so that they work offline. One dashboard remembers the view you chose. Clearing site data in your browser removes both.</p>
+  </section>
+
+  <section id="api">
+    <h2 class="ps-section-head">The API and MCP server</h2>
+    <p>The public MCP server is at api.seiche.info/palimpsest/mcp, on a server we rent from Hetzner. For each tool call our program records the name of the tool and whether it worked. It does not record what you asked. The web server in front of it keeps a request log with the IP address, the time, the address called and the name of the client. Old files of that log are deleted after 30 days.</p>
+  </section>
+
+  <section id="bot">
+    <h2 class="ps-section-head">The Telegram bot</h2>
+    <p>Starting <a href="https://t.me/palimpsest_watch_bot">@palimpsest_watch_bot</a> also subscribes you to its daily updates. The bot then keeps your Telegram chat ID and the time you started it. If your start link carries a label, the bot keeps that label with the chat ID and the time, so that we can see which page the link was on.</p>
+    <p>It does not keep the text of your messages, your name, your username or your contacts. Send <code>/stop</code> to end the updates. Send <code>/delete_me</code> to delete what the bot keeps about you. Send <code>/privacy</code> to read this in the bot. Telegram handles your messages under its own terms.</p>
+  </section>
+
+  <section id="giving">
+    <h2 class="ps-section-head">If you give money</h2>
+    <p><a href="/support.html">Contributions</a> go through GitHub Sponsors, Giveth or a public blockchain. GitHub and Giveth handle the payment and your details on their own sites, under their own privacy policies. We never receive your card or bank details. Most public blockchains show a transfer to anyone, and nobody can remove it. We keep no private list of people who send to a wallet address.</p>
+  </section>
+
+  <section id="contact-us">
+    <h2 class="ps-section-head">If you write to us</h2>
+    <p>We keep email as ordinary correspondence, to answer you, until you ask us to delete it, unless a law requires us to keep it. The <a href="https://liquilens.in/privacy/">company privacy page</a> names the services that handle our mail. An issue you open on GitHub is public.</p>
+  </section>
+
+  <section id="named">
+    <h2 class="ps-section-head">People named in our records</h2>
+    <p>We publish records about censorship, and some of them name people:</p>
+    <ul>
+      <li>The newsroom lists headlines and short excerpts from public news feeds, with a link to the publisher. A Google Gemini model translates some Chinese headlines and excerpts into English, and those pages say so.</li>
+      <li>The AI evaluations publish the full answers of the models we test. An answer can be wrong, also about a real person. It is a record of what the model said, not a fact we vouch for.</li>
+    </ul>
+  </section>
+
+  <section id="correction">
+    <h2 class="ps-section-head">Ask for a correction or removal</h2>
+    <p>You can do this in private. You do not need a GitHub account.</p>
+    <p>Write to <a href="mailto:mrinal@liquilens.in">mrinal@liquilens.in</a> with the subject Privacy. Send the address of the page, the words that are wrong or that name you, and what you ask us to do. If the page puts someone at risk, say that first. We answer by email and tell you what we changed, or why we did not.</p>
+    <p>Some of our histories are built so that nobody can change them without a trace. There we add a correction beside the old entry. Older copies can remain on GitHub, in the Internet Archive and on sites that quoted us. Ask us, and we will tell you what applies to your case.</p>
+  </section>
+
+  <section id="rights">
+    <h2 class="ps-section-head">Your rights</h2>
+    <p>LIQUILENS PRIVATE LIMITED decides how the personal data described on this page is used, which makes it the data fiduciary under India's Digital Personal Data Protection Act, 2023.</p>
+    <p><b>Grievance officer.</b> Mrinal Singh Meena, Founder and Director. Write to <a href="mailto:mrinal@liquilens.in">mrinal@liquilens.in</a> with the subject Privacy.</p>
+    <p><b>Your rights.</b> You can ask what personal data we hold about you and how we use it. You can ask us to correct, complete, update or erase it, unless a law requires us to keep it. Where we rely on your consent, you can withdraw it as easily as you gave it. You can name someone to use these rights for you if you die or cannot act.</p>
+    <p><b>How long we take.</b> We acknowledge within 7 days and resolve within 30 days. If you are not satisfied, you can complain to the Data Protection Board of India.</p>
+    <p><b>Where data goes.</b> Railway, Cloudflare, Google, GitHub, Hetzner and Telegram work in several countries, so some personal data is handled outside India.</p>
+  </section>
+</main>
+<script src="/assets/shell.js" defer></script>
+</body>
+</html>
