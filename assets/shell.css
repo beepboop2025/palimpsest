@@ -1042,6 +1042,10 @@ a.door:hover .ps-cardshare, a.lead:hover .ps-cardshare, a.sig:hover .ps-cardshar
   .sister-relay__route path { animation: none; }
 }
 
+/* The company line that shell.js adds under every page. */
+.ps-company { padding: 20px clamp(16px, 4vw, 28px) 34px; border-top: 1px solid var(--ps-edge-1); }
+.ps-company p { max-width: 96ch; margin: 0; font-size: 12px; line-height: 1.65; }
+
 /* Print: strip every plane back to paper. */
 @media print {
   body.ps::before, .ps-nav { display: none !important; }
