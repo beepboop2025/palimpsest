@@ -76,6 +76,9 @@ def test_pages_about_money_say_who_runs_palimpsest():
         assert 'id="recipient"' in read(relative)
         assert "LIQUILENS PRIVATE LIMITED, CIN U62011RJ2026PTC116792" in page
         assert "not a charity" in page
+        # who owns the code is settled in a deed, not on a page: the pages say who runs it
+        assert "Palimpsest is run by LIQUILENS PRIVATE LIMITED" in page
+        assert "owned" not in page and "belongs to" not in page
     assert "Who receives the money" in text("fund.html")
     assert "no tax benefit" in text("fund.html")
 
