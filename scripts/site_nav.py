@@ -25,6 +25,17 @@ import html as _html
 BEGIN = "<!--PS_NAV-->"
 END = "<!--/PS_NAV-->"
 
+# Records, feeds and evidence links keep the apex addresses they were published under.
+# A page names the host that production serves, because the apex only redirects there.
+APEX_ORIGIN = "https://palimpsest.info"
+WEB_ORIGIN = "https://www.palimpsest.info"
+
+
+def web_address(url: str) -> str:
+    """The served address of a page, for its canonical link and share preview."""
+    return url.replace(f"{APEX_ORIGIN}/", f"{WEB_ORIGIN}/", 1) if url.startswith(f"{APEX_ORIGIN}/") else url
+
+
 # The regional ledgers and Chinese-to-English desk stay visible beneath the
 # primary navigation. Keep
 # this as a separate, compact tuple rather than a flyout entry: a visitor should

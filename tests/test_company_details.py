@@ -70,14 +70,17 @@ def test_privacy_and_terms_pages_name_the_operator_and_keep_the_shared_nav():
     assert "courts at Jaipur, Rajasthan" in text("terms.html")
 
 
-def test_donor_pages_say_who_receives_the_money_and_what_a_gift_does_not_buy():
+def test_pages_about_money_say_who_runs_palimpsest():
     for relative in ("fund.html", "support.html"):
         page = text(relative)
         assert 'id="recipient"' in read(relative)
-        assert "Who receives the money" in page
         assert "LIQUILENS PRIVATE LIMITED, CIN U62011RJ2026PTC116792" in page
         assert "not a charity" in page
-        assert "no tax benefit" in page
+        # who owns the code is settled in a deed, not on a page: the pages say who runs it
+        assert "Palimpsest is run by LIQUILENS PRIVATE LIMITED" in page
+        assert "owned" not in page and "belongs to" not in page
+    assert "Who receives the money" in text("fund.html")
+    assert "no tax benefit" in text("fund.html")
 
 
 def test_the_mit_licence_is_claimed_for_code_and_not_for_source_data():

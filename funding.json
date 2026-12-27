@@ -2,7 +2,7 @@
   "version": "v1.0.0",
   "entity": {
     "type": "organisation",
-    "role": "owner",
+    "role": "maintainer",
     "name": "LIQUILENS PRIVATE LIMITED",
     "email": "mrinal@liquilens.in",
     "description": "Registered private limited company in Jaipur, India (CIN U62011RJ2026PTC116792; DPIIT DIPP290644) maintaining Palimpsest, an open-source, revision-safe China economic observatory and verifiable AI/censorship measurement registry.",
@@ -39,12 +39,6 @@
   "funding": {
     "channels": [
       {
-        "guid": "github-sponsors",
-        "type": "payment-provider",
-        "address": "https://github.com/sponsors/beepboop2025",
-        "description": "GitHub Sponsors supporting Palimpsest public datasets, sealed measurement feeds, and open-source maintenance."
-      },
-      {
         "guid": "institutional-grant",
         "type": "other",
         "address": "https://www.palimpsest.info/",
@@ -61,8 +55,7 @@
         "currency": "USD",
         "frequency": "one-time",
         "channels": [
-          "institutional-grant",
-          "github-sponsors"
+          "institutional-grant"
         ]
       }
     ]
