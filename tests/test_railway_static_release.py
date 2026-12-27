@@ -1191,7 +1191,6 @@ def test_server_serves_manifest_bound_publication(tmp_path: Path) -> None:
 
 def test_only_the_newsroom_reading_is_readable_from_the_lab_desk(tmp_path: Path) -> None:
     root = _publication_root(tmp_path)
-    (root / "readings" / "newsroom-latest.json").write_text("{}\n", encoding="utf-8")
     manifest_module.write_manifest(root, "b" * 40, "2026-08-26T18:00:00Z")
     server = server_module.create_server(root, "127.0.0.1", 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
