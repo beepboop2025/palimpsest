@@ -1,10 +1,9 @@
 from pathlib import Path
 import json
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SPONSORS_URL = "https://github.com/sponsors/beepboop2025"
-GIVETH_URL = "https://giveth.io/project/palimpsest"
 
 
 def read(relative_path: str) -> str:
@@ -15,80 +14,71 @@ def normalized(relative_path: str) -> str:
     return " ".join(read(relative_path).split())
 
 
-def test_repository_funding_configuration_keeps_card_and_crypto_routes():
-    funding = read(".github/FUNDING.yml")
-
-    assert "github: [beepboop2025]" in funding
-    assert GIVETH_URL in funding
-    assert "https://palimpsest.info/support.html" in funding
-
-
-def test_public_entry_points_offer_github_sponsors():
-    for relative_path in ("README.md", "support.html", "fund.html"):
-        assert SPONSORS_URL in read(relative_path), relative_path
-
-
-def test_support_page_offers_standard_checkout_and_crypto_without_exclusivity():
-    support = read("support.html")
-
-    assert "GitHub" in support
-    assert "Prefer crypto? Show the permissionless routes" in support
-    assert "Transactions on public blockchains remain publicly visible" in normalized("support.html")
-    assert "nothing is tracked" not in support
-    assert "Contributions are accepted in crypto only" not in support
+PAGES = ("README.md", "index.html", "support.html", "fund.html", "grant-brief.html",
+         "funding-ledger.html", "terms.html", "privacy.html", "funding.json")
+# A payment route by its shape, so a new wallet or a new platform is caught as well as the old ones.
+PAYMENT_ROUTES = {
+    "a sponsor or donation platform": re.compile(
+        r"github\.com/sponsors/|giveth\.io|opencollective\.com|patreon\.com|ko-fi\.com|buymeacoffee\.com|liberapay\.com", re.I),
+    "an Ethereum address": re.compile(r"\b0x[0-9a-fA-F]{40}\b"),
+    "a Bitcoin address": re.compile(r"\bbc1[0-9a-z]{25,60}\b"),
+    "a Tron address": re.compile(r"\bT[1-9A-HJ-NP-Za-km-z]{33}\b"),
+    "a TON address": re.compile(r"\b(?:UQ|EQ)[A-Za-z0-9_-]{46}\b"),
+    "a Monero address": re.compile(r"\b[48][1-9A-HJ-NP-Za-km-z]{94}\b"),
+    "a payment code picture": re.compile(r"/qr/pay-"),
+}
 
 
-def test_giveth_listing_is_linked_without_claiming_approval():
+def test_no_page_offers_a_way_to_send_money():
+    for relative_path in PAGES:
+        text = read(relative_path)
+        for what, pattern in PAYMENT_ROUTES.items():
+            assert not pattern.search(text), f"{relative_path} shows {what}"
+    assert not (ROOT / ".github/FUNDING.yml").exists()
+    assert not list((ROOT / "qr").glob("pay-*")) if (ROOT / "qr").exists() else True
+
+
+def test_the_shapes_catch_the_routes_that_used_to_stand_here():
+    old = {
+        "a sponsor or donation platform": "https://github.com/sponsors/someone",
+        "an Ethereum address": "0x" + "5B" * 20,
+        "a Bitcoin address": "bc1q" + "jg836tkh4f" * 4,
+        "a Tron address": "T" + "A" * 33,
+        "a TON address": "UQ" + "C" * 46,
+        "a Monero address": "4" + "4" * 94,
+        "a payment code picture": '<img src="/qr/pay-btc.svg">',
+    }
+    assert set(old) == set(PAYMENT_ROUTES)
+    for what, sample in old.items():
+        assert PAYMENT_ROUTES[what].search(f" {sample} "), what
+
+
+def test_the_pages_say_that_no_donations_are_taken():
+    for relative_path in ("README.md", "support.html", "fund.html", "terms.html", "privacy.html"):
+        assert "Palimpsest isn't taking donations at the moment" in normalized(relative_path), relative_path
+    assert "Please don't send money to an old copy of them" in normalized("support.html")
+
+
+def test_copy_preserves_editorial_independence():
+    assert "never buys a say" in normalized("README.md")
+    assert "no say in the findings" in normalized("terms.html")
+
+
+def test_the_study_is_the_single_request_and_it_asks_for_people():
     support = normalized("support.html")
-    fund = normalized("fund.html")
 
-    assert GIVETH_URL in support
-    assert GIVETH_URL in fund
-    assert "verification application is pending" in support
-    assert "not yet verified or GIVbacks eligible" in support
-    assert "not yet approved" in fund
-    assert "not yet GIVbacks eligible" in fund
-
-
-def test_funding_copy_preserves_editorial_independence():
-    combined = read("README.md") + read("support.html") + read("fund.html")
-
-    assert "never buys a say" in combined
-    assert "influence over findings" in combined
+    assert "Help finish the independent validation study" in support
+    assert "Offer to code the sample" in support
+    assert "145-row" in support and "145-row" in read("fund.html")
+    assert "two people must code the sample independently" in support
+    for page in (support, read("fund.html"), read("grant-brief.html")):
+        assert "Inspect the frozen study" in page
+    assert "It is a plan, not an invoice or a claim about funds received or spent" in support
 
 
-def test_funding_pages_explain_checkout_and_protect_private_financial_details():
-    support = normalized("support.html")
-    combined = support + normalized("README.md") + normalized("fund.html")
-
-    assert "Your card checkout happens on GitHub" in support
-    assert "never collects or stores your card or bank details" in support
-    assert "does not collect or store donor card or bank details" in combined
-    assert "never ask you to send card or bank details directly" in support
-
-
-def test_validation_study_is_the_single_primary_campaign():
-    support = read("support.html")
-    fund = read("fund.html")
-
-    for page in (support, fund):
-        assert "Fund the independent validation study" in page
-        assert "Fund independent validation" in page
-        assert "145-row" in page
-        assert "two independent" in page.lower()
-
-    assert "Inspect the frozen study" in support
-    assert "Inspect the frozen study" in fund
-    assert "Current campaign · $1,800 planned target" in support
-
-
-def test_crypto_routes_are_secondary_and_collapsed_by_default():
-    support = read("support.html")
-
-    assert '<details class="sp-crypto">' in support
-    assert "Prefer crypto? Show the permissionless routes" in support
-    assert "<details class=\"sp-crypto\" open" not in support
-    assert support.index("Fund independent validation") < support.index("Prefer crypto?")
+def test_a_grant_moves_only_after_a_written_agreement():
+    assert "a grant moves only after a written agreement" in normalized("fund.html")
+    assert "Money moves only after a written agreement" in normalized("grant-brief.html")
 
 
 def test_public_funding_ledger_is_honest_when_no_period_is_reconciled():
@@ -141,8 +131,8 @@ def test_public_funding_inquiry_template_warns_against_sharing_secrets():
     assert public_route in read("grant-brief.html")
 
 
-def test_homepage_routes_donors_to_the_single_validation_campaign():
+def test_homepage_points_to_the_study_that_needs_coders():
     homepage = read("index.html")
 
     assert "/support.html#validation-study" in homepage
-    assert "Fund independent validation" in homepage
+    assert "Help finish the validation study" in homepage

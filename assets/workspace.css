@@ -41,6 +41,8 @@ body.ps h1 { font-size: clamp(1.8rem, 3.1vw, 2.8rem) !important; font-weight: 50
 body.ps h2 { line-height: 1.25; }
 body.ps a { text-underline-offset: .18em; }
 body.ps main a, body.ps > footer a { color: var(--research-blue); }
+/* A solid button has the link blue as its ground, so its words need the dark ink of .ps-btn back. */
+body.ps main a.ps-btn:not(.ps-btn--ghost, .ps-btn--telegram) { color: #04141a; }
 body.ps :focus-visible { outline: 2px solid var(--research-blue) !important; outline-offset: 4px; }
 body.ps :is(input, select, textarea) { background: var(--research-bg) !important; color: var(--research-text) !important; border-color: var(--research-line) !important; max-width: 100%; font-family: var(--research-font) !important; }
 body.ps :is(pre, code) { overflow-wrap: anywhere; }
