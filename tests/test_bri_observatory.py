@@ -1053,14 +1053,14 @@ def test_public_discovery_is_explicit_without_claiming_complete_ingestion() -> N
     catalog = json.loads((ROOT / "config" / "public_data_catalog.json").read_text(encoding="utf-8"))
     assert "Evidence coverage contract" in page
     assert "Publication is not a claim that every registered source has been ingested" in page
-    assert "https://palimpsest.info/belt-and-road/" in sitemap
+    assert "https://www.palimpsest.info/belt-and-road/" in sitemap
     for region in ("gwadar", "balochistan", "myanmar"):
         assert (
-            f"https://palimpsest.info/belt-and-road/{region}/analysis/" in sitemap
+            f"https://www.palimpsest.info/belt-and-road/{region}/analysis/" in sitemap
         )
-    assert "https://palimpsest.info/readings/ucdp-aggregate-latest.json" in sitemap
+    assert "https://www.palimpsest.info/readings/ucdp-aggregate-latest.json" in sitemap
     assert (
-        "https://palimpsest.info/research/china-pakistan-myanmar-bri-2026/"
+        "https://www.palimpsest.info/research/china-pakistan-myanmar-bri-2026/"
         in sitemap
     )
     assert "china-pakistan-myanmar-bri-2026" in page

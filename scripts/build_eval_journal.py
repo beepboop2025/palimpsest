@@ -77,6 +77,7 @@ def _head(
     published_at: str | None = None,
     modified_at: str | None = None,
 ) -> str:
+    canonical = site_nav.web_address(canonical)
     article_meta = ""
     if published_at:
         article_meta += f'<meta property="article:published_time" content="{_h(published_at)}">\n'
@@ -475,7 +476,7 @@ def build_sitemap(journal: Mapping[str, Any]) -> bytes:
         f"  <url><loc>{article['url']}</loc><lastmod>{article['modified_at']}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority></url>"
         for article in journal["articles"]
     )
-    return (
+    return site_nav.web_sitemap(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "\n".join(urls)

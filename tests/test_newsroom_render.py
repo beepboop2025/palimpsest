@@ -131,7 +131,7 @@ def test_json_feed_rss_and_sitemap_are_parseable_and_complete():
     urls = sitemap.findall("s:url", namespace)
     assert len(urls) == feed["n_stories"] + 2
     assert any(
-        node.find("s:loc", namespace).text == "https://palimpsest.info/news/standards/"
+        node.find("s:loc", namespace).text == "https://www.palimpsest.info/news/standards/"
         for node in urls
     )
 

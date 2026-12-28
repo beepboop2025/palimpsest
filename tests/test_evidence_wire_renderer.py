@@ -482,7 +482,7 @@ def test_paginated_wire_accounts_for_every_current_dossier_exactly_once(publicat
     assert set(observed) == {event["event_id"] for event in wire["events"]}
     sitemap = outputs[Path("news/sitemap.xml")].decode("utf-8")
     for page in range(2, n_pages + 1):
-        assert f"https://palimpsest.info/news/wire/page/{page}/" in sitemap
+        assert f"https://www.palimpsest.info/news/wire/page/{page}/" in sitemap
 
 
 def test_every_event_has_a_human_page_current_json_and_immutable_revision(publication) -> None:

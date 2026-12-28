@@ -76,6 +76,7 @@ def _head(
     structured: Mapping[str, Any],
     article: Mapping[str, Any] | None = None,
 ) -> str:
+    canonical = site_nav.web_address(canonical)
     meta = [
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -589,7 +590,7 @@ def build_sitemap(collection: Mapping[str, Any]) -> bytes:
         f"<url><loc>{xml_escape(_absolute(article['url']))}</loc><lastmod>{xml_escape(article['updated_at'])}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>"
         for article in collection["articles"]
     )
-    return (
+    return site_nav.web_sitemap(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
         + "".join(rows)
