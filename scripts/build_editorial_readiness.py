@@ -103,7 +103,7 @@ def render_standards_page(document: Mapping[str, Any]) -> bytes:
 {site_nav.FOOT}
 </body></html>"""
     head = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reporting standards · Palimpsest Wire</title><meta name="description" content="Machine-enforced evidence and human-reporting publication gates for Palimpsest Wire."><link rel="canonical" href="https://palimpsest.info/news/standards/"><link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg"><meta name="theme-color" content="#0b131c">{site_nav.HEAD}</head>"""
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Reporting standards · Palimpsest Wire</title><meta name="description" content="Machine-enforced evidence and human-reporting publication gates for Palimpsest Wire."><link rel="canonical" href="https://www.palimpsest.info/news/standards/"><link rel="icon" type="image/svg+xml" href="/brand/palimpsest-icon.svg"><meta name="theme-color" content="#0b131c">{site_nav.HEAD}</head>"""
     return (head + "\n" + body + "\n").encode("utf-8")
 
 

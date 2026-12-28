@@ -201,9 +201,9 @@ def test_sitemap_discovers_all_cases_but_news_markup_is_published_only(
     _feed, _wire, _pulse, desk, outputs = publication
     sitemap = outputs[Path("news/sitemap.xml")].decode("utf-8")
 
-    assert "https://palimpsest.info/news/investigations/" in sitemap
+    assert "https://www.palimpsest.info/news/investigations/" in sitemap
     for case in desk["cases"]:
-        absolute = f"https://palimpsest.info{case['url']}"
+        absolute = f"https://www.palimpsest.info{case['url']}"
         fragment = sitemap[sitemap.index(f"<loc>{absolute}</loc>") :]
         fragment = fragment[: fragment.index("</url>")]
         assert ("<news:news>" in fragment) is (case["status"] == "published")

@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 from xml.etree import ElementTree as ET
 
+from scripts import site_nav
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = ROOT / ".well-known" / "ai-catalog.json"
@@ -546,7 +548,10 @@ def test_agentmap_sitemap_llms_and_developer_discovery_are_connected():
 
     namespace = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     tree = ET.parse(ROOT / "sitemap.xml")
-    urls = {node.text for node in tree.findall("s:url/s:loc", namespace)}
+    listed = {node.text for node in tree.findall("s:url/s:loc", namespace)}
+    assert all(url.startswith(f"{site_nav.WEB_ORIGIN}/") for url in listed)
+    # The records below are named by the apex addresses they were published under.
+    urls = {url.replace(site_nav.WEB_ORIGIN, site_nav.APEX_ORIGIN, 1) for url in listed}
     assert catalog_url in urls
     assert set(PAGES.values()) <= urls
     assert BRI_WDI_RECEIPT_URL in urls
@@ -592,7 +597,7 @@ def test_agentmap_sitemap_llms_and_developer_discovery_are_connected():
 def test_financial_landing_pages_have_canonical_metadata_and_visible_faqs():
     for relative_path, canonical in PAGES.items():
         page = _read(relative_path)
-        assert f'<link rel="canonical" href="{canonical}">' in page
+        assert f'<link rel="canonical" href="{site_nav.web_address(canonical)}">' in page
         assert 'name="description"' in page
         assert 'name="robots" content="index,follow,max-snippet:-1"' in page
         assert 'type="application/ai-catalog+json"' in page

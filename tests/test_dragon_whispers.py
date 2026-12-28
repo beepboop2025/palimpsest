@@ -262,7 +262,7 @@ def test_html_rss_json_and_build_outputs_share_the_reviewed_artifact() -> None:
     assert Path("news/china/whispers/index.html") in outputs
     assert Path("news/china/whispers/feed.xml") in outputs
     assert Path("news/china/whispers/feed.json") in outputs
-    assert "https://palimpsest.info/news/china/whispers/" in outputs[
+    assert "<loc>https://www.palimpsest.info/news/china/whispers/</loc>" in outputs[
         Path("news/sitemap.xml")
     ].decode()
     assert "/news/china/whispers/" in outputs[Path("news/china/index.html")].decode()
